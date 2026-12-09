@@ -1,0 +1,9 @@
+-- Bodycam Movement Physics (Classic): the landing animations of Weapon Inertia Expanded and Camera
+-- Reanimation follow the impact speed, none at 2 m/s and full at 8 m/s. nil while the feature is off
+-- (or outside Classic): each landing keeps its own stock behaviour.
+function scale(fall_speed)
+	if not (bodycam and bodycam.get_active_motion_mode() == 0 and bodycam.get_bool("movement_physics_enable", false)) then
+		return nil
+	end
+	return math.min(math.max(((fall_speed or 0) - 2) / 6, 0), 1)
+end

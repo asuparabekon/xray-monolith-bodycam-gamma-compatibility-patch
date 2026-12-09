@@ -351,7 +351,9 @@ function Hit_TorchToggle()
 			torch_anm_state = 4
 			
 		elseif (torch_anm_state == 4) and (time_g > torch_anm_start + mc_anm_time_1 + torch_anm_time + 15) then
-			if (new_speed) then game.play_hud_anm_bodycam(anm_name, 2, new_speed, 1, false, true, "", 0) end
+			if new_speed then
+				game.play_hud_anm_bodycam(anm_name, 2, new_speed, 1, false, true, "", 0)
+			end
 			if (det_active) then db.actor:show_detector(true) end
 			torch_anm_state = 5
 			

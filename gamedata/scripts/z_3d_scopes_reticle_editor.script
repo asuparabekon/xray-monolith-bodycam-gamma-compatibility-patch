@@ -12,8 +12,8 @@ local APPLY_DELAY_MS = 150
 local SHOWN_MS = 500 -- the window counts as on screen this long after it was last drawn
 local HOLD_RETRY_MS = 600
 local USER_FOLDER = "reticles\\" -- in $app_data_root$: the user's own reticles, by texture path
--- settings for a drawing loaded into a sight that had none: MOA, one SVG unit a MOA
-local DEFAULT_SETTINGS = "[reticle]\r\nunits = moa\r\nscale = 1\r\n\r\n[illumination]\r\nluminance = 8\r\n"
+-- settings for a drawing loaded into a sight that had none; its size comes from its viewBox
+local DEFAULT_SETTINGS = "[illumination]\r\nluminance = 8\r\n"
 
 local show_window = false
 local state = {
@@ -43,22 +43,20 @@ local state = {
 -- every setting the engine reads (reticle_vector_build.cpp); optional ones are absent until switched on
 local NUMBERS = {
 	reticle = {
-		{ key = "scale", label = "Scale", min = 0.0001, max = 100000, drag = true,
-			tip = "SVG units per reticle unit" },
-		{ key = "legacy_span", label = "Legacy span", min = 1, max = 8191, drag = true, optional = true,
-			tip = "reticle units across the 3DSS bitmap it replaces: the reticle shows at that bitmap's size; off = true angles" },
-		{ key = "calibrated_magnification", label = "Calibrated magnification", min = 0.01, max = 655, optional = true,
-			default = 1, tip = "the magnification at which the sfp parts have their true size (true angles only)" },
+		{ key = "scale", label = "Scale", min = 0.05, max = 20, default = 1, drag = true,
+			tip = "the drawing's size on the sight: 1 is the SVG page as drawn, 2 is twice as large" },
+		{ key = "offset_x", label = "Move right", min = -50, max = 50, default = 0,
+			tip = "moves the drawing right (negative: left), in % of the SVG page width, to centre a crosshair drawn off the page centre" },
+		{ key = "offset_y", label = "Move up", min = -50, max = 50, default = 0,
+			tip = "moves the drawing up (negative: down), in % of the SVG page width" },
 	},
-	battery = {
-		{ key = "luminance", label = "Luminance", min = 0.5, max = 64, default = 8,
+	illumination = {
+		{ key = "luminance", label = "Luminance", min = 0, max = 64, default = 8,
 			tip = "the lit core's brightness at full illumination" },
 	},
-	daylight = {
-		{ key = "fibre", label = "Fibre", min = 0, max = 7.9, default = 1,
-			tip = "the lit core per unit of sky light: bright by day, dark at night" },
-		{ key = "tritium", label = "Tritium", min = 0, max = 255, default = 0.03, drag = true,
-			tip = "a constant glow (scene luminance): what shows at night" },
+	fibre = {
+		{ key = "strength", label = "Ambient strength", min = 0, max = 7.9, default = 1,
+			tip = "Fibre-layer emission per unit of ambient sky light; independent of Mark Switch" },
 	},
 	glow = {
 		{ key = "glow_strength", label = "Glow strength", min = 0, max = 7.9, default = 1 },
@@ -68,13 +66,11 @@ local NUMBERS = {
 		{ key = "softness", label = "Softness", min = 1, max = 4, default = 1.25 },
 		{ key = "level", label = "Level", min = 0.05, max = 2.5, default = 0.75 },
 		{ key = "ghost_level", label = "Ghost level", min = 0, max = 0.5, default = 0 },
-		{ key = "fringe", label = "Colour fringe", min = 0, max = 2.5, default = 0 },
-		{ key = "flicker", label = "Flicker", min = 0, max = 1, default = 0 },
 	},
 	mask = {
 		{ key = "depth", label = "Grain depth", min = 0, max = 1, default = 1 },
 		{ key = "size", label = "Grain size", min = 0.0625, max = 4095, default = 10, drag = true,
-			tip = "reticle units per repeat of the image" },
+			tip = "drawing units per repeat of the image" },
 		{ key = "eye_shift", label = "Eye shift", min = 0, max = 2.55, default = 0,
 			tip = "units the grain moves per mm of eye movement" },
 		{ key = "animate", label = "Changes per second", min = 0, max = 15.9, default = 0,
@@ -285,11 +281,11 @@ local function load_texture(texture)
 	elseif has_texture_file(texture .. ".svg") then
 		state.source, text = "original", bodycam.read_file(texture_path(texture .. ".reticle.ini")) or DEFAULT_SETTINGS
 	else
-		state.problem = "drawn from a bitmap: Load SVG to give this sight a vector reticle"
+		state.problem = "no drawing for this reticle (a bitmap, or a built .dds): Load SVG to edit it"
 		return
 	end
-	state.original = text
 	state.doc = parse(text)
+	state.original = to_text(state.doc)
 	printf("[RETICLE-EDITOR] editing %s", texture)
 end
 
@@ -386,29 +382,13 @@ local function load_image(path)
 	changed()
 end
 
--- whether another of the user's reticles in `folder` uses grain image `image`
-local function image_in_use(folder, image)
-	for _, entry in ipairs(bodycam.list_dir(folder) or {}) do
-		if not entry.dir and entry.name:lower():match("%.reticle%.ini$") then
-			local other = get(parse(bodycam.read_file(folder .. entry.name)), "mask", "image")
-			if other and other:lower() == image:lower() then
-				return true
-			end
-		end
-	end
-	return false
-end
-
 -- deletes the user's reticle for this sight; the shipped one (or the bitmap) comes back
 local function reset()
 	local own_svg = user_file(state.texture, ".svg")
 	local own_ini = user_file(state.texture, ".reticle.ini")
-	local image = get(parse(bodycam.read_file(own_ini)), "mask", "image")
 	bodycam.remove_file(own_svg)
 	bodycam.remove_file(own_ini)
-	if image and not image_in_use(folder_of(own_svg), image) then
-		bodycam.remove_file(folder_of(own_svg) .. image)
-	end
+	-- Grain files can be shared across folders; a reticle reference does not imply ownership.
 	reload()
 end
 
@@ -449,6 +429,10 @@ end
 -- --- hold aim --------------------------------------------------------------------------------------------------
 
 local function window_on_screen()
+	-- F11 hides the overlay without closing this window. Release camera/input overrides immediately.
+	if ImGui.IsOverlayVisible and not ImGui.IsOverlayVisible() then
+		return false
+	end
 	return show_window and time_global() - state.drawn_at < SHOWN_MS
 end
 
@@ -597,42 +581,6 @@ local function draw_steps()
 	end
 end
 
--- The light source: a battery (luminance and brightness steps per Mark Switch position) or daylight through a fibre
--- with a tritium glow, always on. Switching keeps the other source's values for when it comes back.
-local BATTERY_KEYS = { "luminance", "brightness_steps" }
-local DAYLIGHT_KEYS = { "fibre", "tritium" }
-
-local function daylight_lit()
-	return get(state.doc, "illumination", "fibre") ~= nil or get(state.doc, "illumination", "tritium") ~= nil
-end
-
-local function swap_light_source(off_keys, on_keys, defaults)
-	for _, key in ipairs(off_keys) do
-		local raw = get(state.doc, "illumination", key)
-		state.switched_off["illumination." .. key] = tonumber(raw) or raw
-		set(state.doc, "illumination", key, nil)
-	end
-	for _, key in ipairs(on_keys) do
-		local value = state.switched_off["illumination." .. key] or defaults[key]
-		set(state.doc, "illumination", key, value and tostring(value) or nil)
-	end
-	changed()
-end
-
-local function draw_light_source()
-	local daylight = daylight_lit()
-	ImGui.Text("Light source")
-	tooltip("a battery lights the reticle as the Mark Switch says; a fibre and tritium sight is always lit")
-	ImGui.SameLine(LABEL_WIDTH)
-	if ImGui.RadioButton("Battery##light_source", not daylight) and daylight then
-		swap_light_source(DAYLIGHT_KEYS, BATTERY_KEYS, {})
-	end
-	ImGui.SameLine(0)
-	if ImGui.RadioButton("Fibre and tritium##light_source", daylight) and not daylight then
-		swap_light_source(BATTERY_KEYS, DAYLIGHT_KEYS, { fibre = 1, tritium = 0.03 })
-	end
-end
-
 local function draw_ghost_offset()
 	local x, y = 0, 0
 	local raw = get(state.doc, "holo", "ghost_offset")
@@ -641,7 +589,7 @@ local function draw_ghost_offset()
 		x, y = tonumber(x) or 0, tonumber(y) or 0
 	end
 	ImGui.Text("Ghost offset")
-	tooltip("where the ghost image sits, x and y in reticle units")
+	tooltip("where the ghost image sits, x and y in drawing units; zero overlaps and brightens the main reticle")
 	ImGui.SameLine(LABEL_WIDTH)
 	ImGui.SetNextItemWidth(-1)
 	local edited, v = ImGui.SliderFloat2("##ghost_offset", vector2():set(x, y), -15, 15, "%.2f", CLAMP)
@@ -657,7 +605,7 @@ end
 
 local BROWSE = {
 	svg = { title = "Load SVG", extension = ".svg", load = load_svg },
-	png = { title = "Load grain image", extension = ".png", load = load_image },
+	grain = { title = "Load grain image", extension = ".dds", load = load_image },
 }
 local browser = { kind = nil, folder = nil, typed = "", selected = nil, entries = nil, drives = nil }
 
@@ -751,10 +699,10 @@ end
 local function draw_mask_image()
 	local image = get(state.doc, "mask", "image")
 	ImGui.Text("Grain image")
-	tooltip("a grey PNG, a power of two from 2 to 1024 each way; it is copied beside your drawing")
+	tooltip("an uncompressed .dds (grey or colour), a power of two from 2 to 1024 each way; it is copied beside your drawing")
 	ImGui.SameLine(LABEL_WIDTH)
 	if ImGui.Button("Load image", vector2():set(110, 0)) then
-		open_browser("png")
+		open_browser("grain")
 	end
 	ImGui.SameLine(0)
 	ImGui.Text(image or "(none)")
@@ -789,30 +737,28 @@ end
 
 local function draw_settings()
 	if ImGui.CollapsingHeader("Drawing", ImGuiTreeNodeFlags and ImGuiTreeNodeFlags.DefaultOpen or 0) then
-		draw_number("reticle", NUMBERS.reticle[1])
-		draw_choice("reticle", "units", "Units", { { "moa", "MOA" }, { "mil", "MIL" } }, "moa")
-		draw_number("reticle", NUMBERS.reticle[2])
-		draw_number("reticle", NUMBERS.reticle[3])
+		for _, field in ipairs(NUMBERS.reticle) do
+			draw_number("reticle", field)
+		end
 	end
 	if ImGui.CollapsingHeader("Illumination", ImGuiTreeNodeFlags and ImGuiTreeNodeFlags.DefaultOpen or 0) then
 		draw_choice("illumination", "colour", "Colour", { { "sight", "Sight's Mark Switch" }, { "drawing", "Drawing's fills" } },
 			"sight", "where the light's colour comes from")
-		draw_light_source()
-		if daylight_lit() then
-			for _, field in ipairs(NUMBERS.daylight) do
-				draw_number("illumination", field)
-			end
-		else
-			draw_number("illumination", NUMBERS.battery[1])
-			draw_steps()
-		end
+		draw_number("illumination", NUMBERS.illumination[1])
+		draw_steps()
 		for _, field in ipairs(NUMBERS.glow) do
 			draw_number("illumination", field)
 		end
 	end
+	if ImGui.CollapsingHeader("Fibre", ImGuiTreeNodeFlags and ImGuiTreeNodeFlags.DefaultOpen or 0) then
+		draw_number("fibre", NUMBERS.fibre[1])
+		for _, field in ipairs(NUMBERS.glow) do
+			draw_number("fibre", field)
+		end
+	end
 	if ImGui.CollapsingHeader("Hologram") then
 		ImGui.TextDisabled("Hologram and grain show on reflex and holographic sights only")
-		if draw_section_toggle("holo", "Holographic sight", "softer, dimmer light with an optional ghost, fringe, flicker and grain",
+		if draw_section_toggle("holo", "Holographic sight", "softer, dimmer light with an optional ghost and grain",
 			"level", "0.75", "mask") then
 			for _, field in ipairs(NUMBERS.holo) do
 				draw_number("holo", field)
@@ -853,7 +799,9 @@ local function draw_target()
 	local weapon = db.actor and db.actor:active_item()
 	if not (weapon and IsWeapon(weapon)) then
 		ImGui.TextDisabled("Hold a weapon with a sight")
-		load_texture(nil)
+		if state.texture then
+			load_texture(nil)
+		end
 		return false
 	end
 	-- the reticle list asks the weapon for its materials: once per weapon and 3DSS profile, not every frame
@@ -973,6 +921,16 @@ local function draw_controls()
 		end
 	end
 	local status = status_text()
+	-- what the sight's reticle is drawn from, asked again when the sight or the engine's last result changes
+	if state.texture and (state.source_for ~= state.texture or state.source_status ~= status) then
+		state.source_for, state.source_status = state.texture, status
+		exec_console_cmd("r__reticle_source " .. state.texture)
+		state.reticle_source = get_console():get_string("r__reticle_source")
+	end
+	if state.texture and state.reticle_source then
+		ImGui.Text("Reticle: " .. state.reticle_source)
+		tooltip("bitmap: 3DSS's own; your drawing / shipped drawing: an SVG built in game; built .dds: a reticle built ahead")
+	end
 	ImGui.Text("Engine: " .. (#status > 90 and status:sub(1, 87) .. "..." or status))
 	tooltip(#status > 90 and status or nil)
 end
@@ -988,6 +946,7 @@ local function render_window()
 		elseif draw_target() then
 			ImGui.Separator()
 			draw_controls()
+			reticle_scope_controls.draw(db.actor:active_item(), LABEL_WIDTH)
 			ImGui.Separator()
 			draw_settings()
 		end

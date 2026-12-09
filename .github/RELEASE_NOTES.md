@@ -1,18 +1,19 @@
 # Bodycam GAMMA Patch
 
-G.A.M.M.A. compatibility for the Bodycam engine. Targets 3D Shader Scopes for GAMMA 5.02 and Screen Space
-Shaders 23.
+G.A.M.M.A. compatibility for the Bodycam engine. Built for **3D Shader Scopes for GAMMA 5.05** (5.03+ compatible),
+**Screen Space Shaders 23**, and **Atmospherics 2.69 RC8.2** (grass optimisation option).
 
 Install the attached ZIP with MO2's **Install a new mod from an archive** (not GitHub's source archives).
-Install the matching Bodycam engine first, let this mod win the conflicts listed in the README, and disable
-the old 3DSS PiP and Better Beef NVG PiP compat patches. Clear `Anomaly/appdata/shaders_cache` with the
-game closed.
+MO2 runs the FOMOD installer so you can tick the mods and features you use. Install the matching Bodycam
+engine (v0.4) first, let this mod win the conflicts listed in the README, and disable the old 3DSS PiP, Better Beef
+NVG PiP, and Bodycam / PiP Grass Optimisation patches. Clear `Anomaly/appdata/shaders_cache` with the game
+closed.
 
-Contains the PiP lens and reticle shaders, the physical scope glass, night vision and HUD animation fixes,
-the magnifier HUD fix, and vector reticles with Mark Switch, glow settings and an in-game editor. The
-reticles also work with PiP off.
+Contains the PiP lens and reticle shaders, physical scope glass, night vision and HUD animation fixes,
+magnifier HUD fix, vector reticles (format 14) with Mark Switch, glow settings and in-game editor, optional
+realistic gun smokes, optional grass optimisation, landing animations, ADS lock, movement sound
+spatialisation, and script performance patches. Reticles also work with PiP off.
 
-Not yet checked: whether the vector reticles fix the missing ring and coloured fragments seen on the
-EOTech/G33 with the old MSDF reticles, and the reticle glow on HDR10.
+The reticle glow is untested on HDR10.
 
 `SHA256SUMS.txt` has the archive checksum.

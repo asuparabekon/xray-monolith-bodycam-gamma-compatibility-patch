@@ -1,0 +1,241 @@
+-- Classifies scope-style conversion addons as weapon kits without changing attachment behavior.
+
+local converted_to_source = {}
+local maps_ready = false
+local parts_patch_installed = false
+
+-- Hook for attachment systems whose compatible scope items are not stored in
+-- the weapon's scopes key. Returns an ordered array, or nil for stock behavior.
+function compatible_scope_sections_override(obj, section)
+	return nil
+end
+
+-- weapon_kit = true on a section, once per section and ini_sys (user, Nov 28: lookup caches patch,
+-- ported onto ini_cache)
+local kits = z_3dss_shared.ini_cache()
+local function is_weapon_kit(section)
+	if not section then return section end
+	local known = kits()
+	local kit = known[section]
+	if kit == nil then
+		kit = ini_sys:section_exist(section) and ini_sys:r_bool_ex(section, "weapon_kit", false) == true
+		known[section] = kit
+	end
+	return kit
+end
+
+local function split_scope_addons(section, scopes_override)
+	local normal_scopes = {}
+	local kits = {}
+	local scopes = scopes_override or (section and parse_list(ini_sys, section, "scopes") or nil)
+
+	if scopes then
+		for i = 1, #scopes do
+			local addon = scopes[i]
+			if is_weapon_kit(addon) then
+				kits[#kits + 1] = addon
+			else
+				normal_scopes[#normal_scopes + 1] = addon
+			end
+		end
+	end
+
+	return normal_scopes, kits
+end
+
+local function reset_with_scope_override(reset, self, obj, section, scopes)
+	local original_parse_list = _G.parse_list
+	assert(type(original_parse_list) == "function", "[3DSS weapon kits] global parse_list is missing")
+	_G.parse_list = function(ini, target, key, ...)
+		if rawequal(ini, ini_sys) and target == section and key == "scopes" then
+			return scopes
+		end
+		return original_parse_list(ini, target, key, ...)
+	end
+	local ok, result = pcall(reset, self, obj)
+	_G.parse_list = original_parse_list
+	return ok, result
+end
+
+function rebuild_conversion_map()
+	converted_to_source = {}
+	ini_sys:section_for_each(function(weapon_section)
+		local scopes = parse_list(ini_sys, weapon_section, "scopes")
+		if scopes then
+			for i = 1, #scopes do
+				local kit_section = scopes[i]
+				if is_weapon_kit(kit_section) then
+					local converted_section = weapon_section .. "_" .. kit_section
+					if ini_sys:section_exist(converted_section) then
+						converted_to_source[converted_section] = weapon_section
+					end
+				end
+			end
+		end
+		return false
+	end)
+
+	maps_ready = true
+end
+
+-- Each conversion key is exactly source .. "_" .. kit. Test only those
+-- splits instead of scanning every config section at first update. No VFS
+-- index or persistent lookup cache is introduced. An explicit rebuild still
+-- requests the original full snapshot and retains its public API semantics.
+local function resolve_source_weapon(section)
+    if type(section) ~= "string" or section ~= section:lower()
+        or not ini_sys:section_exist(section) then return nil end
+    local result
+    for split in section:gmatch("()_") do
+        local source, kit = section:sub(1, split - 1), section:sub(split + 1)
+        if ini_sys:section_exist(source) and is_weapon_kit(kit) then
+            local scopes = parse_list(ini_sys, source, "scopes")
+            for _, addon in ipairs(scopes or {}) do
+                if addon == kit then
+                    -- section_for_each visits canonical section names in lexical
+                    -- order; the last matching source wins in the legacy map.
+                    if not result or source > result then result = source end
+                    break
+                end
+            end
+        end
+    end
+    return result
+end
+
+function source_weapon_for_section(section)
+    if maps_ready then return converted_to_source[section] end
+    return resolve_source_weapon(section)
+end
+
+local function filtered_parts(obj, parts)
+	if not (obj and parts and obj.section) then return parts end
+
+	local source_section = source_weapon_for_section(obj:section())
+	if not (source_section and parts[source_section] ~= nil) then return parts end
+
+	local filtered = {}
+	for section, condition in pairs(parts) do
+		if section ~= source_section then
+			filtered[section] = condition
+		end
+	end
+	return filtered
+end
+
+local function install_parts_patch()
+	if parts_patch_installed or not (item_parts and item_parts.get_parts_con) then return end
+	if item_parts.get_parts_con_3dss_weapon_kits then
+		parts_patch_installed = true
+		return
+	end
+
+	item_parts.get_parts_con_3dss_weapon_kits = item_parts.get_parts_con
+	item_parts.get_parts_con = function(obj, id, evaluate)
+		local parts = item_parts.get_parts_con_3dss_weapon_kits(obj, id, evaluate)
+		return filtered_parts(obj, parts)
+	end
+	parts_patch_installed = true
+end
+
+local function install_details_patch()
+	if not (ui_itm_details and ui_itm_details.UIItemSheet) then return end
+	if ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits then return end
+
+	ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits = ui_itm_details.UIItemSheet.Reset
+	ui_itm_details.UIItemSheet.Reset = function(self, obj)
+		if not (obj and IsWeapon(obj)) then
+			return ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits(self, obj)
+		end
+
+		local section = ini_sys:r_string_ex(obj:section(), "parent_section") or obj:section()
+		local scope_override = compatible_scope_sections_override(obj, section)
+		local normal_scopes, kits = split_scope_addons(section, scope_override)
+		if #kits == 0 then
+			if scope_override then
+				local ok, result = reset_with_scope_override(
+					ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits, self, obj, section, scope_override)
+				if not ok then error(result) end
+				return result
+			end
+			return ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits(self, obj)
+		end
+
+		local original_add_text = ui_itm_details.UIItemSheet.AddText
+		local original_add_container = ui_itm_details.UIItemSheet.AddContainer
+		local original_add_line = ui_itm_details.UIItemSheet.AddLine
+		local all_scopes_are_kits = #normal_scopes == 0
+		local scope_container_pending = false
+		local scope_line_pending = false
+		local injected = false
+		local scope_header = game.translate_string("st_ui_scopes")
+
+		ui_itm_details.UIItemSheet.AddText = function(sheet, xml, path, offset, text)
+			if text == scope_header then
+				scope_container_pending = true
+				if all_scopes_are_kits then
+					return nil
+				end
+			end
+			return original_add_text(sheet, xml, path, offset, text)
+		end
+
+		ui_itm_details.UIItemSheet.AddContainer = function(sheet, xml, path, offset, items, info)
+			if scope_container_pending then
+				scope_container_pending = false
+				if all_scopes_are_kits then
+					scope_line_pending = true
+					return nil
+				end
+				return original_add_container(sheet, xml, path, offset, normal_scopes, info)
+			end
+			return original_add_container(sheet, xml, path, offset, items, info)
+		end
+
+		ui_itm_details.UIItemSheet.AddLine = function(sheet, xml, offset)
+			if not injected and scope_line_pending then
+				scope_line_pending = false
+				injected = true
+				sheet:AddText(sheet.xml, "text_b_l", 0, game.translate_string("st_ui_compatible_weapon_kits"))
+				sheet.CC["weapon_kit"] = sheet:AddContainer(sheet.xml, "cont", 0, kits)
+				-- Temporary anchor used by the compatible-canted-sights details patch.
+				sheet.CC["scope"] = sheet.CC["weapon_kit"]
+				original_add_line(sheet, sheet.xml, 0)
+				return
+			end
+			if not injected and sheet.CC["scope"] then
+				injected = true
+				original_add_line(sheet, xml, offset)
+				sheet:AddText(sheet.xml, "text_b_l", 0, game.translate_string("st_ui_compatible_weapon_kits"))
+				sheet.CC["weapon_kit"] = sheet:AddContainer(sheet.xml, "cont", 0, kits)
+				original_add_line(sheet, sheet.xml, 0)
+				return
+			end
+			original_add_line(sheet, xml, offset)
+		end
+
+		local ok, result
+		if scope_override then
+			ok, result = reset_with_scope_override(
+				ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits, self, obj, section, scope_override)
+		else
+			ok, result = pcall(ui_itm_details.UIItemSheet.Reset_3dss_weapon_kits, self, obj)
+		end
+		ui_itm_details.UIItemSheet.AddText = original_add_text
+		ui_itm_details.UIItemSheet.AddContainer = original_add_container
+		ui_itm_details.UIItemSheet.AddLine = original_add_line
+		if all_scopes_are_kits then self.CC["scope"] = nil end
+		if not ok then error(result) end
+		return result
+	end
+end
+
+function actor_on_first_update()
+    -- Conversion metadata is resolved on demand, without a full section scan.
+	install_parts_patch()
+	install_details_patch()
+end
+
+function on_game_start()
+	RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+end

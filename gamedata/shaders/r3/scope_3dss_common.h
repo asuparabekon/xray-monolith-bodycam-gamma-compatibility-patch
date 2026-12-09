@@ -1,4 +1,5 @@
-// PIP_COMPAT_PATCH scope_3dss_common 20261007 3dss502 fusion/battery decode
+#include "scope_scene_warp.h"
+// PIP_COMPAT_PATCH scope_3dss_common 20261203 3dss503 fusion/battery decode
 /*
 	=====================================================================
 	Addon      : Shader 3D Scopes
@@ -21,6 +22,7 @@
 #include "common.h"
 #include "nv_utils.h"
 #include "thermal_utils.h"
+#include "s3ds_exposure.h"
 
 #define REFLECTIONS_FACTOR 0.3
 #define SPECULAR_FACTOR 2.0
@@ -53,19 +55,24 @@
 
 #define SETTING(settings, shift) (settings & (1 << shift))
 
-#define SETTINGS int(floor(s3ds_param_4.w))
-#define IMAGE_TYPE int(s3ds_param_3.x)
-#define LENS_COLOR s3ds_param_4.xyz
+#define SETTINGS (S3DS_BUS ? int(floor(bus_s3ds_lenscolor.w)) : int(floor(s3ds_param_4.w)))
+#define IMAGE_TYPE int(S3DS_IMAGE.x)
+// The image's mode follows the mark switch unless the image type carries + 0.5 + palette / 8 (3DSS 5.03)
+#define IMAGE_MARK (frac(S3DS_IMAGE.x) > 0.25 ? floor((frac(S3DS_IMAGE.x) - 0.5) * 8.0 + 0.5) : S3DS_MARK_CURRENT)
+#define LENS_COLOR (S3DS_BUS ? bus_s3ds_lenscolor.xyz : s3ds_param_4.xyz)
+// The console values pack the scope NV data into the fraction of s3ds_param_4.w
 #define SCOPE_NVG_FRACTION frac(s3ds_param_4.w)
-#define SCOPE_NVG_GENERATION clamp(int(floor(SCOPE_NVG_FRACTION * 10.0 + 0.001)), 1, 4)
-#define SCOPE_NVG_GAIN max(floor((SCOPE_NVG_FRACTION - float(SCOPE_NVG_GENERATION) * 0.1) * 1000.0 + 0.5) / 10.0, 0.1)
+#define SCOPE_CONSOLE_NVG_GENERATION clamp(int(floor(SCOPE_NVG_FRACTION * 10.0 + 0.001)), 1, 4)
 #define SCOPE_FUSION_CODE (int(floor(SCOPE_NVG_FRACTION * 10000.0 + 0.5)) % 10)
+#define SCOPE_NVG_GENERATION (S3DS_BUS ? clamp(int(bus_s3ds_nvg.x), 1, 4) : SCOPE_CONSOLE_NVG_GENERATION)
+#define SCOPE_NVG_GAIN (S3DS_BUS ? max(bus_s3ds_nvg.y, 0.1) : max(floor((SCOPE_NVG_FRACTION - float(SCOPE_CONSOLE_NVG_GENERATION) * 0.1) * 1000.0 + 0.5) / 10.0, 0.1))
 // GAMMA Patch: z_3d_scopes packs (fusion colour - 1) + 4 * custom off texture, as the 5.02 lens mesh shader decodes it
-#define SCOPE_FUSION_COLOR (1 + (SCOPE_FUSION_CODE % 4))
-#define SCOPE_BATTERY_TEXTURE_OFF (SCOPE_FUSION_CODE >= 4)
-#define SCOPE_BATTERY_CHARGE clamp((s3ds_param_2.y - 1.251) * 1000.0, -1.0, 1.0)
+#define SCOPE_FUSION_COLOR (S3DS_BUS ? clamp(int(bus_s3ds_nvg.z), 1, 4) : 1 + (SCOPE_FUSION_CODE % 4))
+#define SCOPE_BATTERY_TEXTURE_OFF (S3DS_BUS ? (bus_s3ds_nvg.w > 0.5) : (SCOPE_FUSION_CODE >= 4))
+// Zero on the lane means no battery data, which decodes to -1
+#define SCOPE_BATTERY_CHARGE (S3DS_BUS ? (bus_s3ds_thermal.x > 0.5 ? clamp(bus_s3ds_thermal.x - 2.0, -1.0, 1.0) : -1.0) : clamp((s3ds_param_2.y - 1.251) * 1000.0, -1.0, 1.0))
 
-#define RETICLE_TYPE int(s3ds_param_3.y)
+#define RETICLE_TYPE int(S3DS_IMAGE.y)
 
 Texture2D s_inside;
 Texture2D s_dirt;
@@ -74,7 +81,7 @@ Texture2D s_powered_off;
 TextureCube s_reflection;
 
 float4 sampleScopeTex(float2 tc) {
-	return s_image.Sample(smp_base, SCOPECOORD_TO_TEXCOORD(tc));
+	return s_image.Sample(smp_base, tc);
 }
 
 float4 sample_shadow(float2 tc, float shadow_width)
@@ -238,23 +245,25 @@ float thermal_power_signal(float charge)
 bool scope_battery_powered()
 {
 	return (IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR)
-		&& markswitch_current.x < 2 && SCOPE_BATTERY_CHARGE > -0.5;
+		&& IMAGE_MARK < 2 && SCOPE_BATTERY_CHARGE > -0.5;
 }
 
 int packed_white_fusion_value()
 {
-	return int(floor(s3ds_param_3.z * 102.0 + 0.5));
+	return int(floor(S3DS_IMAGE.z * 102.0 + 0.5));
 }
 
 float white_fusion_fade()
 {
-	return float(packed_white_fusion_value() % 101) / 100.0;
+	return S3DS_BUS ? bus_s3ds_fade.x : float(packed_white_fusion_value() % 101) / 100.0;
 }
 
 float decoded_dirt_intensity()
 {
+	if (S3DS_BUS)
+		return bus_s3ds_image.z;
 	if (SCOPE_FUSION_COLOR != 3)
-		return s3ds_param_3.z;
+		return S3DS_IMAGE.z;
 	return floor(float(packed_white_fusion_value()) / 101.0) / 100.0;
 }
 
@@ -395,14 +404,14 @@ float2 fisheye(float2 tc, float2 tangent)
 
 	float fish_power = 1 + FISHEYE_STRENGTH * length(tangent);
 	float2 fished = fisheye_shift(tc, fish_power, project(float2(0.5, 0.5), tangent, FISHEYE_PROJECT, 1.0));
-	return fished - tc;
+	return (fished - tc) * saturate(scope_scene_control.x);
 }
 
 float current_lum()
 {
 	float lum_min = 0.85;
 	float lum_max = 2; //3;
-	float lum = s_tonemap.Load(int3(0, 0, 0)).x;  
+	float lum = s3ds_exposure();  
 	return clamp(1 - (lum - lum_min) / (lum_max - lum_min), 0, 1);
 }
 
@@ -513,7 +522,7 @@ float3 tonemap(float3 color, float3 v_pos)
     color = lerp(color, fog_color, fog);
 	color = lerp(color, fog_color, saturate(fog * fog));
 
-	color *= s_tonemap.Load(int3(0, 0, 0)).x;
+	color *= s3ds_exposure();
 	const float fWhiteIntensity = 1.7;
 	const float fWhiteIntensitySQR = fWhiteIntensity * fWhiteIntensity;
     return (color * (1 + color / fWhiteIntensitySQR)) / (color + 1);

@@ -3,6 +3,8 @@
 #ifndef SCOPE_GLASS_PBR_MATERIAL_H
 #define SCOPE_GLASS_PBR_MATERIAL_H
 #include "pbr_settings.h"
+#ifdef METALNESS_THRESHOLD
+// Atmospherics up to RC7: the pseudo-PBR gloss decode inverted below.
 // Bin 24 decodes to 1.032258: outside terrain(.91..99) and flora(.11..19).
 // Input 1 would quantize to .989247 and accidentally select terrain.
 static const float scope_glass_pbr_material_id=(24.5/31.0)*(4.0/3.0);
@@ -39,4 +41,20 @@ float scope_glass_pbr_gloss(float roughness,float glossControl)
  }
  return (lo+hi)*.5;
 }
+float3 scope_glass_pbr_albedo(float3 albedo,float metallic){return albedo;}
+#else
+// Atmospherics RC8+: its explicit HUD PBR material (ID 0) decodes roughness as 1-gloss and reads metalness
+// (0..30)/30 from the low two bits of each 8-bit albedo channel (atmos_pbr_code.h).
+static const float scope_glass_pbr_material_id=0;
+float scope_glass_pbr_gloss(float roughness,float glossControl)
+{
+ return 1-saturate(roughness);
+}
+float3 scope_glass_pbr_albedo(float3 albedo,float metallic)
+{
+ uint code=(uint)round(saturate(metallic)*30);
+ uint3 bits=uint3(code&3u,(code>>2)&3u,(code>>4)&3u);
+ return (floor(saturate(albedo)*255/4)*4+bits)/255;
+}
+#endif
 #endif

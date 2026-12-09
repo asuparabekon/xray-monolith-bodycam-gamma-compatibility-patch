@@ -1,4 +1,4 @@
-// PIP_COMPAT_PATCH scope_custom_shadow 20261007 3dss502
+// PIP_COMPAT_PATCH scope_custom_shadow 20261203 3dss503
 /*
 	=====================================================================
 	Addon      : Shader 3D Scopes
@@ -20,16 +20,16 @@ float scope_custom_shadow(v_out I, Scope S) {
 	if (scope_battery_powered() && SCOPE_BATTERY_CHARGE <= THERMAL_CRITICAL_CHARGE)
 		return 0;
 
-	float RETICLE_SIZE = s3ds_param_1.x;
-	float EYE_RELIEF = s3ds_param_1.y;
-	float EXIT_PUPIL = s3ds_param_1.z;
-	int FFP = s3ds_param_1.w;
+	float RETICLE_SIZE = S3DS_OPTICS.x;
+	float EYE_RELIEF = S3DS_OPTICS.y;
+	float EXIT_PUPIL = S3DS_OPTICS.z;
+	int FFP = S3DS_OPTICS.w;
 
-	float REFLECTION_HUE = s3ds_param_2.x;
-	int MIN_ZOOM_1X = s3ds_param_2.z;
+	float REFLECTION_HUE = S3DS_LENS.x;
+	int MIN_ZOOM_1X = S3DS_LENS.z;
 
 	float DIRT_INTENSITY = decoded_dirt_intensity();
-	float CHROMA_POWER = s3ds_param_3.w;
+	float CHROMA_POWER = S3DS_IMAGE.w;
 
 	float RETICLE_PROJECT = 10;
 	float SHADOW_WIDTH = 0.15;
@@ -99,7 +99,7 @@ float scope_custom_shadow(v_out I, Scope S) {
 
 	const float shadow_alpha = rgba_blend(zoom_switch_shadow, shadow_texture).a;
 	if (svp_physical_optics_active())
-		return shadow_alpha;
+		return shadow_alpha + svp_zoom_vignette_alpha(S.tc0) * (1.0 - shadow_alpha);
 
 	const float field_stop = svp_field_stop_alpha(S.tc0);
 	return shadow_alpha + field_stop * (1.0 - shadow_alpha);

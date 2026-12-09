@@ -1,9 +1,13 @@
 local function actor_on_update()
     local owner, weapon_id = hud_adjust_owner.get_owner()
-    if owner ~= "magnifier" then return end
+    if owner ~= "magnifier" then
+        return
+    end
 
     local active = db.actor:active_item()
-    if active and active:id() == weapon_id then return end
+    if active and active:id() == weapon_id then
+        return
+    end
 
     -- Replacing a weapon in the same slot can omit the previous object from
     -- actor_on_changed_slot. Its global HUD offsets must not reach the new gun.

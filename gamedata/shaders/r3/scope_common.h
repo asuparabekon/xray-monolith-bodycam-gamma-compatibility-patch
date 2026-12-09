@@ -78,6 +78,15 @@ Texture2D s_reticle;
 float4 m_hud_params;
 float4 m_hud_fov_params;
 float4 ogse_c_screen;
+uniform float4 bus_s3ds_optics;
+uniform float4 bus_s3ds_lens;
+uniform float4 bus_s3ds_thermal;
+uniform float4 bus_s3ds_zoom;
+uniform float4 bus_s3ds_image;
+uniform float4 bus_s3ds_fade;
+uniform float4 bus_s3ds_lenscolor;
+uniform float4 bus_s3ds_nvg;
+uniform float4 bus_s3ds_mark;
 uniform float4 s3ds_param_1;
 uniform float4 s3ds_param_2;
 uniform float4 s3ds_param_3;
@@ -103,21 +112,20 @@ float isSVPFrame() { return m_hud_params.w > 0.5; }
 float zoomRotateFactor() { return m_hud_params.x; }
 
 float zoomFactor() {
-	// Hack for MAS scale to not affect zoom factor
-    return s3ds_param_2.w - fmod(s3ds_param_2.w, 0.01);
+    return S3DS_BUS ? bus_s3ds_zoom.x : s3ds_param_2.w - fmod(s3ds_param_2.w, 0.01);
 }
 
 int min_zoom_1x() {
-	return s3ds_param_2.z;
+	return S3DS_LENS.z;
 }
 
 float mas_scale() {
-	// Hack for MAS scale to be set at param_2.w so no extra s3ds params are needed
-    return fmod(s3ds_param_2.w, 0.01) * 1000;
+    return S3DS_BUS ? bus_s3ds_zoom.y : fmod(s3ds_param_2.w, 0.01) * 1000;
 }
 
 uniform float4 shader_scope_params;
 #include "svp_hooks_common.h"
+#include "scope_lens_chart.h"
 float curMag() { return shader_scope_params.x; }
 float minMag() { return shader_scope_params.y; }
 float maxMag() { return shader_scope_params.z; }
@@ -163,26 +171,8 @@ float zoomPercent() {
 
 float2 SCOPECOORD_TO_TEXCOORD(float2 sc) {
 	if (!isSVPActive() && scope_phase & SCOPE_PHASE_IMAGE) {
-		// Fake pip mode
-		float3x3 TBN = cotangent_frame(scope.v_N + 0.0039, scope.v_P + 0.0039, scope.tc0.xy);
-		float3 V_tangent = normalize(float3(dot(-scope.v_P, TBN[0]), dot(-scope.v_P, TBN[1]), dot(-scope.v_P, TBN[2])));
-		
-		float IMAGE_PROJECT = 0.8 * zoomFactor() - 0.8;
-		float IMAGE_SIZE = 0.2 * zoomFactor() + 0.8;
+        return scope_native_frame_uv(sc, scope.tc0, scope.v_P, scope.v_N, ogse_c_screen);
 
-		if (min_zoom_1x()) {
-			IMAGE_PROJECT *= zoomPercent();
-			IMAGE_SIZE = 1 + (IMAGE_SIZE - 1) * zoomPercent();
-		}
-	
-		float2 screen_tc = (scope.hpos.xy - scope.ssp_jitter) * output_res.zw; //I.hpos.xy * screen_res.zw;
-		float zoom = lerp(1, IMAGE_SIZE, zoomRotateFactor());
-		float shift = lerp(0, IMAGE_PROJECT, zoomRotateFactor());
-		float2 scope_tc = (1.0 / zoom) * (screen_tc.xy - 0.5) + 0.5;
-		V_tangent.x = V_tangent.x / output_res.x * output_res.y;
-		scope_tc = scope_tc + V_tangent.xy * svp_effective_mas(mas_scale()) * shift;
-		return scope_tc;
-		
 	} else {
 		return sc;
 	}
@@ -222,7 +212,7 @@ Scope new_Scope(v_out v) {
 	s.ssp_jitter = v.ssp_jitter;
 
 	float cm = .01;
-	float eye_relief = s3ds_param_1.y * cm;
+	float eye_relief = S3DS_OPTICS.y * cm;
 	if (eye_relief == 0) eye_relief = 2 * cm;
 
 	// FIXME: Projection will flip if exit pupil is behind eye

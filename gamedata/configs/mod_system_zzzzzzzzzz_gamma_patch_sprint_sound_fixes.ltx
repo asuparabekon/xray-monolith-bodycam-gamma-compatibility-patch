@@ -1,0 +1,92 @@
+; Weapons whose long sprint rattle lingers after an interrupted sprint get a short one.
+; Original long assets were 3.1s-3.6s. These replacements use short 0.36s-0.42s rattle assets.
+; Keeps sprint animations and original mod files intact.
+
+![wpn_grot]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+!scripted_snd_sprint_start
+!scripted_snd_sprint_start_empty
+!scripted_snd_sprint_start_jammed
+!scripted_snd_sprint_start_jammed_empty
+
+![wpn_grot_short]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+!scripted_snd_sprint_start
+!scripted_snd_sprint_start_empty
+!scripted_snd_sprint_start_jammed
+!scripted_snd_sprint_start_jammed_empty
+
+![wpn_grot_tan]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+!scripted_snd_sprint_start
+!scripted_snd_sprint_start_empty
+!scripted_snd_sprint_start_jammed
+!scripted_snd_sprint_start_jammed_empty
+
+![wpn_grot_short_tan]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+!scripted_snd_sprint_start
+!scripted_snd_sprint_start_empty
+!scripted_snd_sprint_start_jammed
+!scripted_snd_sprint_start_jammed_empty
+
+![wpn_mp5]
+snd_idle_sprint = gamma_patch\sprint\smg_short
+
+![wpn_mp5sd]
+snd_idle_sprint = gamma_patch\sprint\smg_short
+
+![wpn_mp5_nimble]
+snd_idle_sprint = gamma_patch\sprint\smg_short
+
+![wpn_mp5_kurtz]
+snd_idle_sprint = gamma_patch\sprint\smg_short
+
+![wpn_eft_mp7_tan]
+snd_idle_sprint = gamma_patch\sprint\smg_short
+
+![wpn_xm4]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_xm4_admin]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_xm4_bd]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_svd_m1]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_svds]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_svds_pmc]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_eft_svd]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+
+![wpn_eft_svd_tac]
+snd_idle_sprint = gamma_patch\sprint\rifle_short
+; Grot normal run uses the walk clip at default 1.0, which is too fast/jiggly against footsteps.
+; Retiming normal moving states only; crouch and sprint stay as their original configs.
+
+![wpn_grot_hud]
+anm_idle_moving = hand_grot_walk, idle, 0.8
+anm_idle_moving_empty = hand_grot_walk, idle_empty, 0.8
+anm_idle_moving_jammed = hand_grot_walk, idle_jammed, 0.8
+anm_idle_moving_jammed_empty = hand_grot_walk, idle_jammed_empty, 0.8
+
+![wpn_grot_tan_hud]
+anm_idle_moving = hand_grot_walk, idle, 0.8
+anm_idle_moving_empty = hand_grot_walk, idle_empty, 0.8
+anm_idle_moving_jammed = hand_grot_walk, idle_jammed, 0.8
+anm_idle_moving_jammed_empty = hand_grot_walk, idle_jammed_empty, 0.8
+; MP5A3 movement retime, keeping the active 3DSS animation set
+![wpn_mp5_hud]
+anm_idle_moving = hand_mp5_walk, idle, 0.8
+anm_idle_moving_empty = hand_mp5_walk, idle_empty, 0.8
+anm_idle_moving_jammed = hand_mp5_walk, idle_jammed, 0.8
+anm_idle_moving_jammed_empty = hand_mp5_walk, idle_jammed_empty, 0.8
+
+

@@ -1,0 +1,11 @@
+-- Free Zoom is disabled by the Bodycam GAMMA Patch.
+-- Its ADS/reload callbacks and delayed events competed with scope FOV ownership.
+-- Register no callbacks or MCM controls, and leave FOV, sensitivity and speed alone.
+
+-- Retained for compatibility with scripts that call the old entry point.
+function change_zoom()
+    return true
+end
+
+function on_game_start()
+end

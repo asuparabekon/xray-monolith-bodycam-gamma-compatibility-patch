@@ -1,0 +1,11 @@
+function normal(shader, t_base, t_second, t_detail)
+    shader:begin("scope_reference_world", "scope_reference_weapon_dof")
+        :zb(false, false)
+        :blend(false, blend.one, blend.zero)
+    shader:dx10texture("s_position", "$user$position")
+    shader:dx10texture("s_image", "$user$svp_reference_raw")
+    shader:dx10texture("scope_weapon_dof_motion", "$user$ssfx_motion_vectors")
+    shader:dx10texture("s_blur_2", "$user$svp_reference_weapon_dof_blur")
+    shader:dx10sampler("smp_nofilter")
+    shader:dx10sampler("smp_rtlinear")
+end

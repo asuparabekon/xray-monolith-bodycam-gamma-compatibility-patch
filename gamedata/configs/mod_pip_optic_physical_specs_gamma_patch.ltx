@@ -9,3 +9,351 @@ mapping_grade = exact_family
 [wpn_fmgarand_drs]
 spec = optic_holosun_drsth_1x22
 mapping_grade = exact_family
+
+; 3DSS for GAMMA electronic sights without a core row: a display couples no eye movement
+; the DRS is the Holosun DRS-TH thermal (the same optic as wpn_fmgarand_drs)
+[drs]
+spec = optic_holosun_drsth_1x22
+mapping_grade = exact_family
+
+; the canted T12 is the T12 thermal on a canted mount
+[canted_t12]
+spec = optic_digital_or_fictional
+
+; the Covenant RPK-16 carries the Gauss sight
+[wpn_rpk74_16_drum_gauss_sight]
+spec = optic_digital_or_fictional
+mapping_grade = fictional
+
+; Runtime attachment aliases of G.A.M.M.A. weapons and 3DSS scopes (moved from the core table): an explicit
+; unresolved marker is preferable to a silent generic profile because it remains visible in coverage reports.
+[cortex]
+spec = optic_vortex_razor_gen3_1_10x24
+[razorhd]
+spec = optic_vortex_razor_gen2e_1_6x24
+[march_f_shorty]
+spec = optic_march_shorty_1_10x24
+[march_f_shorty_alt]
+spec = optic_march_shorty_1_10x24
+[marchf]
+spec = optic_march_f_3_24x42
+[leupold]
+spec = optic_leupold_mark8_1_1_8x24
+[mark8_rmr]
+spec = optic_leupold_mark8_1_1_8x24
+[tac30]
+spec = optic_burris_tac30_1_4x24
+[ado]
+spec = optic_ncstar_ado_3_9x42
+[specter]
+spec = optic_elcan_specterdr_1_4x32
+[spec_alt]
+spec = optic_elcan_specterdr_1_4x32
+[devo]
+spec = optic_leupold_devo_6x20
+[e0t2_magd]
+spec = optic_eotech_g33_3x
+[e0t2_magd_off]
+spec = unmagnified_reflex
+[uh1_magd]
+spec = optic_sig_juliet6_6x24
+[uh1_magd_off]
+spec = unmagnified_reflex
+[romeo8_magd]
+spec = optic_eotech_g33_3x
+[romeo8_magd_off]
+spec = unmagnified_reflex
+[romeo4_magd]
+spec = optic_eotech_g33_3x
+[romeo4_magd_off]
+spec = unmagnified_reflex
+[he510_magd]
+spec = optic_eotech_g33_3x
+[he510_magd_off]
+spec = unmagnified_reflex
+[exps3_magd]
+spec = optic_eotech_g33_3x
+[exps3_magd_off]
+spec = unmagnified_reflex
+[acog]
+spec = optic_trijicon_ta31_4x32
+game_magnification_mismatch = 2.8
+[triji]
+spec = optic_trijicon_ta31_4x32
+game_magnification_mismatch = 2.8
+[acog2x]
+spec = optic_trijicon_ta47_2x20
+[bravo4]
+spec = optic_sig_bravo4_4x30
+[trihawk]
+spec = optic_swampfox_trihawk_3x30
+[monstrum]
+spec = optic_monstrum_2x32
+[c79]
+spec = optic_elcan_c79_3_4x28
+[susat]
+spec = optic_susat_4x25_5
+[susatov]
+spec = optic_susat_4x25_5
+[chs]
+spec = optic_colt_3x20
+[1p78gs]
+spec = optic_1p78_2_8x18
+[kashtan_rmr]
+spec = optic_1p78_2_8x18
+[1p29]
+spec = optic_1p29_4x26
+[usp1]
+spec = optic_1p29_4x26
+[ps01]
+spec = optic_pso1_4x24
+[pso2]
+spec = optic_pso1_4x24
+[pritseldob]
+spec = optic_pso1_4x24
+[pso1m21]
+spec = optic_posp_6x24
+[1p59]
+spec = optic_1p59_3_10x
+[1p69]
+spec = optic_1p59_3_10x
+[wpn_addon_scope_pu]
+spec = optic_pu_3_5x22
+[pgo7gs]
+spec = optic_pgo7_2_7x
+[p4x32]
+spec = optic_pilad_4x32
+[wpn_addon_scope_po4x34]
+spec = optic_po4x34
+[po4x34]
+spec = optic_po4x34
+[wpn_addon_scope_zf4]
+spec = optic_zf4_4x
+[wpn_addon_scope_g43]
+spec = optic_zf4_4x
+[vulcan]
+spec = optic_armasight_vulcan_3_5x
+[1pn93]
+spec = optic_1pn93_2_4x
+game_magnification_mismatch = 1-4
+[pn23]
+spec = optic_digital_or_fictional
+[t12]
+spec = optic_digital_or_fictional
+[echo1]
+spec = optic_digital_or_fictional
+[1pn93n2_1gs]
+spec = optic_digital_or_fictional
+[gauss_sight]
+spec = optic_digital_or_fictional
+[skeet]
+spec = optic_digital_or_fictional
+[side]
+spec = unresolved
+[hamr]
+spec = optic_leupold_hamr_4x24
+[gee36]
+spec = optic_hensoldt_g36_3x
+[ps320]
+spec = unresolved
+
+; Integrated and weapon-bundled 3DSS optics. mapping_grade describes whether
+; the weapon model identifies real glass or only provides a usable analog.
+
+[wpn_aug]
+spec = optic_steyr_aug_1_5x14
+mapping_grade = exact_family
+
+[wpn_fn2000]
+spec = optic_fn_f2000_1_6x
+mapping_grade = exact_family
+game_magnification_mismatch = 1.5
+
+[wpn_g36v_rwap]
+spec = optic_hensoldt_g36_3x
+mapping_grade = exact_family
+
+[wpn_gauss]
+spec = optic_digital_or_fictional
+mapping_grade = fictional
+
+[wpn_gauss_quest]
+spec = optic_digital_or_fictional
+mapping_grade = fictional
+
+[wpn_l96a1]
+spec = optic_unresolved_integrated
+mapping_grade = unresolved_game_model
+historical_issue_spec = optic_schmidt_bender_l13a1_6x42
+game_magnification = 3-12
+
+[wpn_l96a1m]
+spec = optic_unresolved_integrated
+mapping_grade = unresolved_game_model
+historical_issue_spec = optic_schmidt_bender_l13a1_6x42
+game_magnification = 3-12
+
+[wpn_aug_a3_custom_bas]
+spec = optic_sig_juliet6_6x24
+mapping_grade = documented_analog
+
+[wpn_fal_aus_kit_aus_tri]
+spec = optic_trijicon_ta31_4x32
+mapping_grade = exact_family
+game_magnification_mismatch = 2.8
+
+[wpn_fal_aus_kit_sa5x_spec]
+spec = optic_elcan_specterdr_1_4x32
+mapping_grade = exact_family
+
+[wpn_fal_aus_kit_fal_leup]
+spec = optic_leupold_mark8_1_1_8x24
+mapping_grade = exact_family
+game_magnification_mismatch = 1-8
+
+[wpn_aug_freedom_infiltrator_tactical_kit]
+spec = optic_trijicon_ta31_4x32
+mapping_grade = exact_family
+game_magnification_mismatch = 2.8
+
+[wpn_aug_freedom_infiltrator_tactical_kit_off]
+spec = optic_trijicon_ta31_4x32
+mapping_grade = exact_family
+game_magnification_mismatch = 2.8
+
+[wpn_aug_freedom_spectre_tactical_kit]
+spec = optic_eotech_g33_3x
+mapping_grade = exact_family
+
+[wpn_xm4_admin]
+spec = optic_eotech_g33_3x
+mapping_grade = exact_family
+
+[wpn_k98_mod]
+spec = optic_march_f_3_24x42
+mapping_grade = optical_range_analog
+
+[wpn_k98_mod_skeet]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_march_f_3_24x42
+
+[wpn_k98_mod_silen98]
+spec = optic_march_f_3_24x42
+mapping_grade = optical_range_analog
+
+[wpn_k98_mod_silen98_skeet]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_march_f_3_24x42
+
+[wpn_k98_mauser_kit]
+spec = optic_march_f_3_24x42
+mapping_grade = optical_range_analog
+
+[wpn_k98_mauser_kit_skeet]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_march_f_3_24x42
+
+[wpn_remington700]
+spec = optic_unresolved_integrated
+mapping_grade = unresolved_game_model
+game_magnification = 3-12
+
+[wpn_remington700_archangel]
+spec = optic_schmidt_bender_3_18x42
+mapping_grade = optical_range_analog
+
+[wpn_remington700_mod_x_gen3]
+spec = optic_schmidt_bender_3_18x42
+mapping_grade = optical_range_analog
+
+[wpn_remington700_mod_x_gen3_pn23]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_schmidt_bender_3_18x42
+
+[wpn_remington700_mod_x_gen3_skeet]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_schmidt_bender_3_18x42
+
+[wpn_remington700_magpul_pro]
+spec = optic_schmidt_bender_3_18x42
+mapping_grade = optical_range_analog
+
+[wpn_remington700_magpul_pro_pn23]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_schmidt_bender_3_18x42
+
+[wpn_remington700_lapua700]
+spec = optic_march_f_3_24x42
+mapping_grade = optical_range_analog
+
+[wpn_remington700_lapua700_skeet]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_march_f_3_24x42
+
+; the G36C Spec. Op kit carries the D-EVO, optical through the GAMMA Patch (GIMP made it a night vision fusion sight)
+[wpn_g36v_rwap_cut_kit]
+spec = optic_leupold_devo_6x20
+mapping_grade = exact_family
+
+[wpn_m24]
+spec = optic_leupold_mark4_3_5_10x40
+mapping_grade = optical_range_analog
+historical_issue_spec = optic_leupold_ultra_m3a_10x42
+
+[wpn_m98b]
+spec = optic_leupold_mark4_3_5_10x40
+mapping_grade = optical_range_analog
+
+[wpn_m98b_pn23]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_leupold_mark4_3_5_10x40
+
+[wpn_m98b_skeet]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_leupold_mark4_3_5_10x40
+
+[wpn_sv98]
+spec = optic_1p59_3_10x
+mapping_grade = optical_range_analog
+
+[wpn_sv98_custom]
+spec = optic_schmidt_bender_3_20x50
+mapping_grade = optical_range_analog
+
+[wpn_sv98_custom_pn23]
+spec = optic_digital_or_fictional
+mapping_grade = fictional_overlay
+base_glass_spec = optic_schmidt_bender_3_20x50
+
+[wpn_steyr_scout_big]
+spec = optic_schmidt_bender_4_16x42
+mapping_grade = optical_range_analog
+
+[wpn_fn2000_camo]
+spec = optic_fn_f2000_1_6x
+mapping_grade = exact_family
+game_magnification_mismatch = 1.5
+
+[up_sect_firsta_binoc]
+spec = optic_digital_or_fictional
+mapping_grade = game_upgrade
+game_magnification = 1-10
+
+[up_sect_firstc_binoc]
+spec = optic_digital_or_fictional
+mapping_grade = game_upgrade
+game_magnification = 1-15
+
+[up_sect_firste_binoc]
+spec = optic_digital_or_fictional
+mapping_grade = game_upgrade
+game_magnification = 1-20

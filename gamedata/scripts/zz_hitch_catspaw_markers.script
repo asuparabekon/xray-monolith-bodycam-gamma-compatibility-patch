@@ -1,0 +1,10 @@
+-- Bodycam GAMMA Patch: Catspaw HUD markers update once a frame.
+-- Every UIHUDMarker is on the HUD render list (InitMarker: get_hud():AddDialogToRender), so the engine calls its Update
+-- every frame. Its own actor_on_update ran the same Update a second time whenever its timer came round: the same
+-- inputs in the same frame, so the same marker. Only that second run is dropped; GUI_on_show/hide still update at once.
+function on_game_start()
+	local marker = utils_catspaw_hudmarks and utils_catspaw_hudmarks.UIHUDMarker
+	if marker then
+		marker.actor_on_update = function() end
+	end
+end

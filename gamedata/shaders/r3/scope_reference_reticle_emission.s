@@ -1,0 +1,13 @@
+-- Atlas reticle glow over the Reference image, added into $user$reticle_emission
+function normal(shader, t_base, t_second, t_detail)
+	shader:begin("scope_vertex", "scope_reference_reticle_emission")
+	: zb(true, false)
+	: blend(true, blend.one, blend.one)
+	: scopelense(3)
+	shader:dx10texture("scope_reference_ocular", "$user$svp_reference_ocular_input")
+	shader:dx10texture("scope_reference_capture_tc", "$user$svp_reference_capture_tc")
+	scope_textures.bind(shader, true)
+	shader:dx10sampler("smp_base")
+	shader:dx10sampler("smp_rtlinear")
+	shader:dx10sampler("smp_linear")
+end

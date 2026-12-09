@@ -3,7 +3,6 @@
 uniform float4 shader_param_8;
 uniform float4 shader_param_7;
 uniform float4 screen_res_real;
-uniform float4 svp_nvg_view;
 
 //      BEEF'S SHADER BASED NIGHT VISION EFFECT       //
 //                                                    //
@@ -229,7 +228,7 @@ float compute_lens_mask(float2 masktc, float num_tubes)
 		+ is_single_right  * single_r
 		+ is_dual          * dual
 		+ is_quad          * quad;
-	return lerp(mask, 1.0, step(0.5, svp_nvg_view.x));
+	return mask;
 }
 // Aspect ratio correction (Credit: LVutner)
 
@@ -325,7 +324,7 @@ float calc_vignette (float num_tubes, float2 tc, float vignette_amount)
 		+ is_single_right  * vig_sr
 		+ is_dual          * vig_dual
 		+ is_quad          * vig_quad;
-	return lerp(vignette, 1.0, step(0.5, svp_nvg_view.x));
+	return vignette;
 }
 
 ///// blur functions

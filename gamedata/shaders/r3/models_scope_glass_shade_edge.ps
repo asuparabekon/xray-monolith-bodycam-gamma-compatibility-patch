@@ -1,0 +1,25 @@
+// The inked lens edge after the late reticle (CRenderTarget::phase_scope_glass_edge): the glass mesh drawn again
+// at display size, keeping only the ground edge band and bevel, in the glass's own colour, by their coverage.
+// The edge is part of the eyepiece glass, in front of the reticle, so it covers the reticle where they meet.
+// Targets 1 and 2 are the reticle's emission and glow source: the same coverage clears them there.
+#include "models_scope_glass_shade.h"
+struct _out
+{
+ float4 color:SV_Target0;
+ float4 emission:SV_Target1;
+ float4 glow:SV_Target2;
+};
+_out main(scope_glass_deferred_vertex I)
+{
+ const ScopeGlassPixel g=scope_glass_mesh_pixel(I);
+ const float coverage=1-scope_glass_edge(g).clear;
+ if(coverage<=1.e-3) discard;
+ float image;
+ float4 low,high;
+ tonemap(low,high,LinearTosRGB(max(scope_glass_radiance(g,true,image),0)),s_tonemap.Load(int3(0,0,0)).x);
+ _out o;
+ o.color=float4(low.rgb,coverage);
+ o.emission=float4(0,0,0,coverage);
+ o.glow=float4(0,0,0,coverage);
+ return o;
+}

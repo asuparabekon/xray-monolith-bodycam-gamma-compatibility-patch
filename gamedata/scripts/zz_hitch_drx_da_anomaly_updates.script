@@ -1,0 +1,59 @@
+-- Bodycam GAMMA Patch: Dynamic Anomalies per-anomaly updates through one actor_on_update handler.
+-- drx_da_main's anomaly net_spawn registers one actor_on_update closure per anomaly (700+ on Jupiter); each runs every
+-- frame only to compare time_global() with its own on_update_time and return. time_global() is the frame time, so one
+-- handler doing that comparison and calling only the due closures runs the same closures on the same frames.
+-- The closures stay in drx_da_main.callbacks under their keys, so its unregister and re-register paths are unchanged.
+local due = {} -- update closure -> the anomaly binder that owns it
+local spawning -- the anomaly binder whose net_spawn is running
+
+function on_game_start()
+	local da = drx_da_main
+	local binder = bind_anomaly_field and bind_anomaly_field.anomaly_field_binder
+	if not (da and da.register_callback and da.unregister_callback and da.callbacks and binder) then
+		return
+	end
+	local spawn, register, unregister = binder.net_spawn, da.register_callback, da.unregister_callback
+
+	binder.net_spawn = function(self, se_abstract)
+		spawning = self
+		local ok = spawn(self, se_abstract)
+		spawning = nil
+		return ok
+	end
+
+	da.register_callback = function(callback, func, on_end, key)
+		local old = key and da.callbacks[key]
+		if old then
+			due[old.func] = nil
+		end
+		if not (spawning and callback == "actor_on_update" and key == spawning.update_key) then
+			return register(callback, func, on_end, key)
+		end
+		-- drx_da_main's own bookkeeping, without the per-closure engine callback
+		da.RegisterScriptCallback = function() end
+		local result = register(callback, func, on_end, key)
+		da.RegisterScriptCallback = nil
+		due[func] = spawning
+		return result
+	end
+
+	da.unregister_callback = function(key)
+		local entry = da.callbacks[key]
+		if entry then
+			due[entry.func] = nil
+		end
+		return unregister(key)
+	end
+
+	RegisterScriptCallback("actor_on_update", update_anomalies)
+end
+
+-- named so axr_main's actor_on_update budget can list it (it works from time_global, so it may skip a frame)
+function update_anomalies()
+	local tg = time_global()
+	for func, anomaly in pairs(due) do
+		if tg >= anomaly.on_update_time then
+			func()
+		end
+	end
+end

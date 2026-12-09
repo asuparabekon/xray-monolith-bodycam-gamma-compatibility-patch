@@ -1,0 +1,22 @@
+; Aimed weapons stay locked to the sight: no strafe tilt, no drift while firing, no turn lag
+; and no walk bob while aiming. Hip fire is unchanged.
+
+![hud_base]
+strafe_aim_enabled                 = false
+strafe_aim_hud_offset_rot          = 0,0,0
+strafe_aim_hud_offset_pos          = 0,0,0
+strafe_aim_hud_offset_rot_16x9     = 0,0,0
+strafe_aim_hud_offset_pos_16x9     = 0,0,0
+strafe_aim_transition_time         = 0.05
+shooting_max_LRUD_aim              = 0,0,0,0
+shooting_ret_aim_speed             = 40
+
+![hud_mid_interia]
+inertion_offset_LRUD_aim           = 0,0,0,0
+
+![hud_low_interia]
+inertion_offset_LRUD_aim           = 0,0,0,0
+
+![hud_movement_layers]
+movement_layer_0                   = movement\aim_walk.anm, 1, 0
+movement_layer_1                   = movement\aim_walk.anm, 0.75, 0

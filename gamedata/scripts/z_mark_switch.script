@@ -1,0 +1,768 @@
+--[[
+	=====================================================================
+	Addon      : Mark Switch
+	Link       : https://www.moddb.com/mods/stalker-anomaly/addons/mark-switch
+	Author     : party_50
+	Date       : 10.02.2024
+	Last Edit  : 16.09.2024
+	=====================================================================
+--]]
+
+
+local KEYBIND
+local KEYBIND_REVERSE
+local MODIFIER = 0
+local MODIFIER_REVERSE = 0
+local PRESS_TYPE = 0
+local PRESS_TYPE_REVERSE = 0
+local SOUND
+local ZOOM_ALT = 1
+local MS_DOT_OFFSETS_ENABLED = true
+local MS_DOT_OFFSET_LIMIT = 0.01
+local MS_DOT_OFFSET_LEVELS = 2048
+local MS_DOT_OFFSET_BASE = MS_DOT_OFFSET_LEVELS + 1
+local MS_DOT_OFFSET_PACK_MAX = MS_DOT_OFFSET_BASE * MS_DOT_OFFSET_BASE
+local ALL_PARAMETERS = {
+	ms_count = "float",
+	ms_colors = "ms_color",
+	ms_dot_offset = "vec2"
+}
+local BUS_OWNER = "3D Shader Scopes"
+local bus_mark = 0
+local bus_markdot = 0
+local bus_marks = 0
+local bus_canted_mark = 0
+local bus_canted_markdot = 0
+local bus_canted_marks = 0
+local bus_canted_ready = false
+
+local current_marks = {}
+-- Marks of a sight other than the weapon's main one (OWC: the secondary red dot model the ALT
+-- sight is), under the state_key_extra that names it: [weapon id] = {[that key] = mark}
+local side_marks = {}
+local flatten_marks = {} -- [weapon id] = index into the flattened reticle's colours (from 0)
+local FLATTEN_KEY = "s3ds_reticle_flatten_colors" -- z_3d_scopes.FLATTEN_KEY
+local THERMAL_MARKS = 2 -- white hot, black hot (image_mark_count)
+local last_state -- state_of the weapon the marks were last sent for (nil: send again)
+local this_ini = z_3dss_shared.ini_cache() -- a new table after reload_system_ini: send again
+
+
+local inventory_upgrade_base = ui_inventory.UIInventory.RMode_UpgradeYes
+local workshop_upgrade_base = ui_workshop.UIWorkshopUpgrade.Upgrade
+
+function ui_inventory.UIInventory:RMode_UpgradeYes()
+	inventory_upgrade_base(self)
+	last_state = nil
+end
+
+function ui_workshop.UIWorkshopUpgrade:Upgrade()
+	workshop_upgrade_base(self)
+	last_state = nil
+end
+
+
+function init()	
+	SOUND = sound_object('interface\\mark_adjust')
+end
+
+function on_option_change()
+	KEYBIND = z_mark_switch_mcm.get_config("keybind")
+	KEYBIND_REVERSE = z_mark_switch_mcm.get_config("keybind_reverse")
+	MODIFIER = z_mark_switch_mcm.get_config("modifier") or 0
+	MODIFIER_REVERSE = z_mark_switch_mcm.get_config("modifier_reverse") or 0
+	PRESS_TYPE = z_mark_switch_mcm.get_config("press_type") or 0
+	PRESS_TYPE_REVERSE = z_mark_switch_mcm.get_config("press_type_reverse") or 0
+	last_state = nil -- the 3DSS default reticle profile is an option
+end
+
+function get_mark_count(section)
+	return ini_sys:r_float_ex(section, "ms_count")
+end
+
+-- Sets a weapon's current mark (OWC: a sight swapped on the same weapon starts at its first mark)
+function set_mark(wpn, mark)
+	current_marks[wpn:id()] = mark
+end
+
+local function store_mark(wpn, mark, zoom_type)
+	local side = state_key_extra(wpn, zoom_type)
+	if side == nil then
+		current_marks[wpn:id()] = mark
+		return
+	end
+	local id = wpn:id()
+	side_marks[id] = side_marks[id] or {}
+	side_marks[id][side] = mark
+end
+
+-- Optional attachment-owner default; existing saved marks, including zero, take precedence.
+function initial_mark(wpn, zoom_type) return 0 end
+
+-- The weapon's mark for the sight read (zoom_type as get_sight_section): a side sight's own
+-- (state_key_extra names it), else the main one's. Second value: that side sight, or nil.
+function current_mark(wpn, zoom_type)
+	local side = state_key_extra(wpn, zoom_type)
+	local marks = side ~= nil and side_marks[wpn:id()]
+	local mark
+	if side ~= nil then mark = marks and marks[side] else mark = current_marks[wpn:id()] end
+	if mark == nil then
+		mark = initial_mark(wpn, zoom_type) or 0
+		store_mark(wpn, mark, zoom_type)
+	end
+	return mark, side
+end
+
+-- A flattened reticle's colours (user, Oct 11): the sight's s3ds_reticle_flatten_colors, names in
+-- [markswitch_colors], or nil. The mark switch key steps through them; the reverse key steps the
+-- marks (the image's mode: a thermal palette, thermal or night vision off), forwards. The colour
+-- goes to the shader with z_3d_scopes' values (flatten_index), not as markswitch_color.
+function flatten_colors(sight_section)
+	if not z_3dss_s3ds_config.allowed(sight_section, FLATTEN_KEY, ini_sys) then return nil end
+	local names = sight_section and parse_list(ini_sys, sight_section, FLATTEN_KEY)
+	if not names or #names == 0 then return nil end
+	for _, name in ipairs(names) do
+		if not ini_sys:r_string_ex("markswitch_colors", name) then
+			error(sight_section .. " " .. FLATTEN_KEY .. ": " .. name .. " is not in markswitch_colors")
+		end
+	end
+	return names
+end
+
+-- The flattened reticle's colour index on a weapon (z_3d_scopes.flatten_code takes it modulo its list).
+function flatten_index(wpn)
+	return flatten_marks[wpn:id()] or 0
+end
+
+-- A section's ms_colors list, once per section and ini_sys (false: none). Callers only read it.
+-- (user, Nov 28: lookup caches patch, ported onto ini_cache)
+local mark_colors = z_3dss_shared.ini_cache()
+function get_mark_color(section, i)
+	local known = mark_colors()
+	local colors = known[section]
+	if colors == nil then
+		colors = parse_list(ini_sys, section, "ms_colors") or false
+		known[section] = colors
+	end
+	colors = colors or nil
+	if not colors or #colors == 0 then
+		return nil
+	end
+	
+	if i >= #colors then
+		i = #colors - 1
+	end
+	
+	local color = ini_sys:r_string_ex("markswitch_colors", colors[i + 1])
+	if not color then
+		error("Unable to find color " .. colors[i + 1] .. " in markswitch_colors")
+	end
+	
+	return color
+end
+
+
+function get_sight_section(wpn, zoom_type)
+	local wpn_section = z_3dss_shared.effective_weapon_section(wpn)
+
+	if scripted_canted_irons then
+		local canted_section
+		if zoom_type == ZOOM_ALT and scripted_canted_irons.get_installed_section then
+			canted_section = scripted_canted_irons.get_installed_section(wpn)
+		elseif zoom_type == nil and scripted_canted_irons.get_active_s3ds_section then
+			canted_section = scripted_canted_irons.get_active_s3ds_section(wpn)
+		end
+		if canted_section then
+			return canted_section, true
+		end
+	end
+
+	local parent = inherited_string(wpn_section, "parent_section") or wpn_section
+	if #parent == #wpn_section then
+		return wpn_section
+	end
+
+	return wpn_section:sub(#parent + 2)
+end
+
+local function read_inherited_string(section, key)
+	if SYS_GetParam then
+		local ok, value = pcall(SYS_GetParam, 0, section, key, nil)
+		if ok and value ~= nil then
+			return tostring(value)
+		end
+	end
+	return ini_sys:r_string_ex(section, key)
+end
+-- System ini values by section and key, once per ini_sys (false: missing; the SYS_GetParam pcall
+-- ran every call; user, Nov 28: lookup caches patch, ported onto ini_cache).
+local inherited_values = z_3dss_shared.ini_cache()
+function inherited_string(section, key)
+	if not (section and key) then return nil end
+	local known = inherited_values()
+	local values = known[section]
+	if not values then
+		values = {}
+		known[section] = values
+	end
+	local value = values[key]
+	if value == nil then
+		value = read_inherited_string(section, key) or false
+		values[key] = value
+	end
+	return value or nil
+end
+
+local function get_base_weapon_section(wpn_section)
+	return inherited_string(wpn_section, "parent_section") or wpn_section
+end
+
+function parse_key(section, key, type, current_mark)
+	if key == "ms_count" then
+		return get_mark_count(section)
+	elseif key == "ms_colors" then
+		return get_mark_color(section, current_mark)
+	elseif key == "ms_dot_offset" then
+		return inherited_string(section, key)
+	end
+end
+
+local function store_param(values, key, value)
+	if value == nil then
+		return
+	end
+	values[key] = value
+	if key == "ms_dot_offset" then
+		values["ms_dot_offset_enabled"] = true
+	end
+end
+
+local function apply_reticle_profile_parameters(values, wpn, current_mark)
+	if not (z_3dss_reticle_profiles
+		and z_3dss_reticle_profiles.get_profile_section
+		and z_3dss_reticle_profiles.get_selected_profile)
+	then
+		return
+	end
+
+	local profile_section = z_3dss_reticle_profiles.get_profile_section(wpn)
+	local profile = z_3dss_reticle_profiles.get_selected_profile(profile_section)
+	if not profile then return end
+
+	local count = parse_key(profile, "ms_count", ALL_PARAMETERS.ms_count, current_mark)
+	if count ~= nil then
+		count = math.max(1, count)
+		store_param(values, "ms_count", count)
+		if current_mark >= count then
+			current_mark = count - 1
+			current_marks[wpn:id()] = current_mark
+			values["ms_current"] = current_mark
+		end
+	end
+
+	store_param(
+		values,
+		"ms_colors",
+		parse_key(profile, "ms_colors", ALL_PARAMETERS.ms_colors, current_mark)
+	)
+end
+
+local function get_dot_offset(wpn_section, base_wpn_section, sight_section, upgrade_offset)
+	local function lookup(key)
+		return inherited_string(wpn_section, key)
+			or (base_wpn_section ~= wpn_section and inherited_string(base_wpn_section, key))
+			or nil
+	end
+
+	-- Sight-specific corrections take priority over the weapon-wide default.
+	return (sight_section and lookup("ms_dot_offset_" .. sight_section))
+		or upgrade_offset
+		or lookup("ms_dot_offset")
+end
+
+local function read_parameters(wpn, zoom_type)
+	local values = {}
+	
+	local current_mark = (current_mark(wpn, zoom_type))
+	values["ms_current"] = current_mark
+
+	local sight_section, canted_sight = get_sight_section(wpn, zoom_type)
+	if canted_sight then
+		local wpn_section = z_3dss_shared.effective_weapon_section(wpn)
+		local base_wpn_section = get_base_weapon_section(wpn_section)
+		local dot_offset = get_dot_offset(wpn_section, base_wpn_section, sight_section)
+		local canted_values = {
+			ms_current = 0,
+			ms_count = 1,
+		}
+		store_param(canted_values, "ms_dot_offset", dot_offset)
+		return canted_values
+	end
+
+	wpn:iterate_installed_upgrades(
+		function(upgr_sec)
+			for key, type in pairs(ALL_PARAMETERS) do
+				store_param(values, key, parse_key(upgr_sec, key, type, current_mark))
+			end
+		end
+	)
+	
+	local wpn_section = z_3dss_shared.effective_weapon_section(wpn)
+	local base_wpn_section = get_base_weapon_section(wpn_section)
+	for key, type in pairs(ALL_PARAMETERS) do
+		if key == "ms_dot_offset" then
+			store_param(values, key, get_dot_offset(wpn_section, base_wpn_section, sight_section, values[key]))
+		else
+			if not values[key] then
+				store_param(values, key, parse_key(wpn_section, key, type, current_mark))
+			end
+			if not values[key] and base_wpn_section ~= wpn_section then
+				store_param(values, key, parse_key(base_wpn_section, key, type, current_mark))
+			end
+			if not values[key] then
+				store_param(values, key, parse_key(sight_section, key, type, current_mark))
+			end
+		end
+	end
+
+	apply_reticle_profile_parameters(values, wpn, current_mark)
+
+	-- Flattened: its colour is stepped here (the marks stay the image's mode).
+	local flat = flatten_colors(sight_section)
+	if flat then
+		values["ms_flatten_current"] = (flatten_marks[wpn:id()] or 0) % #flat
+		values["ms_flatten_count"] = #flat
+	end
+	
+	return values
+end
+
+-- The marks a sight's image leaves: a thermal image (s3ds_image_type 2, 3) has no off mark (user,
+-- Oct 13), so at most THERMAL_MARKS; the shader, the battery and the passthrough read a mark from 2
+-- on as thermal off. A clip-on making the image (OWC: + 0.5 + palette / 8 on the image type) steps
+-- its own palette, so the marks stay the sight's. A fusion sight (s3ds_fusion_outline) is its own
+-- system: its marks are its reticle's (user, Oct 13). Other images: count as it is.
+function image_mark_count(wpn, zoom_type, count)
+	if not (count and count > THERMAL_MARKS) then return count end
+	local info = z_3d_scopes.parse_parameters(wpn, zoom_type)
+	if info.s3ds_fusion_outline == true then return count end
+	local image = tonumber(info.s3ds_image_type) or 0
+	local kind = math.floor(image)
+	if (kind == 2 or kind == 3) and image - kind < 0.25 then return THERMAL_MARKS end
+	return count
+end
+
+function parse_parameters(wpn, zoom_type)
+	local values = read_parameters(wpn, zoom_type)
+	local count = image_mark_count(wpn, zoom_type, values.ms_count)
+	if count == values.ms_count then return values end
+	-- A thermal: a mark past white / black hot (an off mark from before) is the first.
+	if values.ms_current >= count then
+		current_marks[wpn:id()] = 0
+		values = read_parameters(wpn, zoom_type)
+	end
+	values.ms_count = count
+	return values
+end
+
+get = z_3dss_shared.get
+
+local function parse_vector(value)
+	local result = {}
+	for component in tostring(value or ""):gsub("[()]", ""):gmatch("[^,%s]+") do
+		result[#result + 1] = tonumber(component) or 0
+	end
+	return result
+end
+
+-- The s3ds_markdot lanes: the dot offset unpacked, +-MS_DOT_OFFSET_LIMIT (the clamp quantize_dot_offset does)
+local function dot_offset_metres(info)
+	if not (MS_DOT_OFFSETS_ENABLED and info["ms_dot_offset_enabled"]) then
+		return 0, 0
+	end
+
+	local offset = parse_vector(get(info, "ms_dot_offset", "0, 0"))
+	local limit = MS_DOT_OFFSET_LIMIT
+	return math.max(-limit, math.min(limit, offset[1] or 0)), math.max(-limit, math.min(limit, offset[2] or 0))
+end
+
+local function quantize_dot_offset(value)
+	local normalized = (value + MS_DOT_OFFSET_LIMIT) / (MS_DOT_OFFSET_LIMIT * 2)
+	normalized = math.max(0, math.min(1, normalized))
+	return math.floor(normalized * MS_DOT_OFFSET_LEVELS + 0.5)
+end
+
+local function pack_dot_offset(info)
+	if not (MS_DOT_OFFSETS_ENABLED and info["ms_dot_offset_enabled"]) then
+		return 0
+	end
+
+	local offset = parse_vector(get(info, "ms_dot_offset", "0, 0"))
+	local x = quantize_dot_offset(offset[1] or 0)
+	local y = quantize_dot_offset(offset[2] or 0)
+	local packed = x * MS_DOT_OFFSET_BASE + y + 1
+	return packed / MS_DOT_OFFSET_PACK_MAX
+end
+
+local function pack_markswitch_color(info)
+	local color = parse_vector(get(info, "ms_colors", "0, 0, 0, 0"))
+	return string.format("%.9g, %.9g, %.9g, %.9f",
+		color[1] or 0,
+		color[2] or 0,
+		color[3] or 0,
+		pack_dot_offset(info)
+	)
+end
+
+-- Hook for a side module whose canted sight reads the canted lanes, OWC sets it for its canted model
+-- By default no weapon has one, so every reflex dot reads the main lanes
+function has_canted_lanes(wpn)
+	return false
+end
+
+-- The mark lanes, registered by whichever comes first: on_game_start or the first send
+local bus_started = false
+local function init_bus()
+	if bus_started then return end
+	bus_started = true
+	if not shader_bus then return end
+	bus_mark = tonumber(shader_bus.register("s3ds_mark", BUS_OWNER, "reticle mark colour rgb")) or 0
+	bus_markdot = tonumber(shader_bus.register("s3ds_markdot", BUS_OWNER, "reflex dot offset x y in metres")) or 0
+	bus_marks = tonumber(shader_bus.register("s3ds_marks", BUS_OWNER, "selected mark index and mark count")) or 0
+	bus_canted_mark = tonumber(shader_bus.register("s3ds_canted_mark", BUS_OWNER, "canted reticle mark colour rgb")) or 0
+	bus_canted_markdot = tonumber(shader_bus.register("s3ds_canted_markdot", BUS_OWNER, "canted reflex dot offset x y in metres")) or 0
+	bus_canted_marks = tonumber(shader_bus.register("s3ds_canted_marks", BUS_OWNER, "canted selected mark index and mark count")) or 0
+	bus_canted_ready = bus_canted_mark ~= 0 and bus_canted_markdot ~= 0 and bus_canted_marks ~= 0
+end
+
+local ZOOM_GL = 2
+
+local function publish(mark, markdot, marks, info)
+	local color = parse_vector(get(info, "ms_colors", "0, 0, 0, 0"))
+	shader_bus.set(mark, color[1] or 0, color[2] or 0, color[3] or 0, 0)
+	local dot_x, dot_y = dot_offset_metres(info)
+	shader_bus.set(markdot, dot_x, dot_y, 0, 0)
+	shader_bus.set(marks,
+		tonumber(get(info, "ms_current", 0)) or 0,
+		tonumber(get(info, "ms_count", 1)) or 1,
+		0, 0)
+end
+
+function update_shader(wpn, info)
+	-- Metadata only: distinguish missing colours from an explicit black/off state.
+	get_console():execute("markswitch_has_color " .. (get(info, "ms_colors", nil) and "1" or "0"))
+	-- An exe without the bus gets the stock 3DSS console values
+	if not z_3d_scopes.shaders_read_bus() then
+		z_3d_scopes.warn_no_bus()
+		get_console():execute("markswitch_current " .. get(info, "ms_current", 0))
+		get_console():execute("markswitch_count " .. get(info, "ms_count", 1))
+		get_console():execute("markswitch_color " .. pack_markswitch_color(info))
+		return
+	end
+
+	init_bus()
+	-- The main lanes keep the main sight while the canted sight has lanes of its own (the GL sight
+	-- reads the main lanes, so the GL zoom sends its own info there as before)
+	local c_wpn = wpn and wpn.cast_Weapon and wpn:cast_Weapon()
+	if c_wpn and c_wpn:GetZoomType() ~= ZOOM_GL and bus_canted_ready and has_canted_lanes(wpn) then
+		publish(bus_mark, bus_markdot, bus_marks, parse_parameters(wpn, 0))
+		publish(bus_canted_mark, bus_canted_markdot, bus_canted_marks, parse_parameters(wpn, ZOOM_ALT))
+		return
+	end
+	publish(bus_mark, bus_markdot, bus_marks, info)
+end
+
+function print_dot_offset_debug()
+	local wpn = db.actor and db.actor:active_item()
+	if not wpn then
+		printf("[MARK SWITCH] no active weapon")
+		return
+	end
+	local info = parse_parameters(wpn)
+	local sight_section = get_sight_section(wpn) or ""
+	local base_wpn_section = get_base_weapon_section(z_3dss_shared.effective_weapon_section(wpn))
+	printf("[MARK SWITCH] weapon=%s base=%s sight=%s ms_dot_offset=%s combo_key=%s",
+		tostring(wpn:section()),
+		tostring(base_wpn_section),
+		tostring(sight_section),
+		tostring(get(info, "ms_dot_offset", "0, 0")),
+		tostring("ms_dot_offset_" .. sight_section)
+	)
+end
+
+-- Hook for side modules: a sight other than the main one that the marks are read for (OWC: the
+-- secondary red dot model the ALT sight is), read each frame with state_of. Its marks are its own
+-- (current_mark, the mark switch keys; saved). zoom_type: as get_sight_section. Default: nothing.
+function state_key_extra(wpn, zoom_type)
+	return nil
+end
+
+-- What the marks sent depend on, cheap enough to read each frame: the weapon, its section, the
+-- sight, the zoom type and the marks (user, Oct 13: the full parse ran every frame). A change
+-- sends again. Upgrades (the hooks above), a reticle profile and the magnifier switch
+-- (refresh_weapon) send by their own events, and a reloaded ini_sys (the editors) by this_ini.
+local function state_of(wpn)
+	local id = wpn:id()
+	local c_wpn = wpn:cast_Weapon()
+	local sight_section, canted_sight = get_sight_section(wpn)
+	local mark, side = current_mark(wpn)
+	return id
+		.. "|" .. tostring(z_3dss_shared.effective_weapon_section(wpn))
+		.. "|" .. tostring(sight_section)
+		.. "|" .. tostring(canted_sight == true)
+		.. "|" .. tostring(c_wpn and c_wpn:GetZoomType())
+		.. "|" .. tostring(mark)
+		.. "|" .. tostring(flatten_marks[id] or 0)
+		.. "|" .. tostring(side)
+end
+
+-- Parse and send; the state is read after the parse (OWC may reset the mark in it).
+local function send(wpn, zoom_type)
+	update_shader(wpn, parse_parameters(wpn, zoom_type))
+	last_state = state_of(wpn)
+	this_ini().sent = true
+end
+
+function refresh_weapon(wpn)
+	if not wpn then return end
+	send(wpn)
+end
+
+local function mark_switch_on_zoom_type_changed(wpn, previous, current)
+	if not wpn then return end
+	send(wpn, current)
+end
+
+-- The mark switch's click and hand motion (OWC: a magnifier's palette step too).
+function feedback()
+	SOUND:play(db.actor, 0, sound_object.s2d)
+	game.play_hud_anm("script\\mark_adjust.anm", 2, 2, 1, false, false)
+end
+
+function apply_next_mark(wpn, info)
+	-- Flattened: the next colour.
+	local flat_count = get(info, "ms_flatten_count", nil)
+	if flat_count then
+		feedback()
+		flatten_marks[wpn:id()] = (get(info, "ms_flatten_current", 0) + 1) % flat_count
+		if z_3d_scopes and z_3d_scopes.update_shader then z_3d_scopes.update_shader(wpn) end
+		return
+	end
+	feedback()
+	
+	local mark = get(info, "ms_current", 0)
+	mark = (mark + 1) % get(info, "ms_count", 1)
+	store_mark(wpn, mark)
+	
+	info = parse_parameters(wpn)	 
+	update_shader(wpn, info)
+end
+
+function apply_previous_mark(wpn, info)
+	feedback()
+
+	local count = get(info, "ms_count", 1)
+	local mark = get(info, "ms_current", 0)
+	-- Flattened: the reverse key steps the image's mode, forwards (the mark switch key has the colour).
+	local dir = get(info, "ms_flatten_count", nil) and 1 or -1
+	mark = (mark + dir + count) % count
+	store_mark(wpn, mark)
+
+	info = parse_parameters(wpn)
+	update_shader(wpn, info)
+end
+
+-- Direct selection shares the same state and feedback as the gameplay keys.
+function select_mark(wpn, mark)
+	local info = parse_parameters(wpn)
+	local count = get(info, "ms_count", 1)
+	if type(mark) ~= "number" or mark ~= math.floor(mark) or mark < 0 or mark >= count then
+		return false
+	end
+	if mark ~= get(info, "ms_current", 0) then
+		feedback()
+		store_mark(wpn, mark)
+		refresh_weapon(wpn)
+	end
+	return true
+end
+
+local function mark_switch_allowed(key, reverse)
+	if reverse then
+		if key ~= KEYBIND_REVERSE then
+			return false
+		end
+	elseif key ~= KEYBIND then
+		return false
+	end
+	if not (db.actor and db.actor:alive()) then
+		return false
+	end
+	if actor_menu and not actor_menu.is_hud_free() then
+		return false
+	end
+	local modifier = reverse and MODIFIER_REVERSE or MODIFIER
+	if ui_mcm and ui_mcm.get_mod_key and not ui_mcm.get_mod_key(modifier) then
+		return false
+	end
+	return true
+end
+
+local function resolve_key_direction(key)
+	local forward = mark_switch_allowed(key, false)
+	local reverse = mark_switch_allowed(key, true)
+	if reverse and not forward then
+		return true
+	end
+	if forward then
+		return false
+	end
+	return nil
+end
+
+-- Hook for side modules: the reverse key handled elsewhere (OWC: a thermal magnifier's palette).
+-- -> true when it was. Default: not.
+function reverse_key_override(wpn, info)
+	return false
+end
+
+local function apply_active_mark(reverse)
+	local wpn = db.actor and db.actor:active_item()
+	if not wpn then
+		return
+	end
+
+	local info = parse_parameters(wpn)
+	if reverse and reverse_key_override(wpn, info) then return end
+	-- Flattened: the mark switch key needs two colours, the reverse key two marks.
+	local steps = (not reverse and get(info, "ms_flatten_count", nil)) or get(info, "ms_count", 1)
+	if steps < 2 then
+		return
+	end
+
+	if reverse then
+		apply_previous_mark(wpn, info)
+	else
+		apply_next_mark(wpn, info)
+	end
+end
+
+function on_key_release(key)
+	local reverse = resolve_key_direction(key)
+	if reverse == nil then
+		return
+	end
+
+	local press_type = reverse and PRESS_TYPE_REVERSE or PRESS_TYPE
+	if press_type == 2 and ui_mcm and ui_mcm.key_hold then
+		return
+	end
+
+	if press_type == 1 and ui_mcm and ui_mcm.double_tap then
+		if ui_mcm.double_tap(reverse and "mark_switch_bind_reverse" or "mark_switch_bind", key) then
+			apply_active_mark(reverse)
+		end
+	else
+		apply_active_mark(reverse)
+	end
+end
+
+function on_key_hold(key)
+	if not (ui_mcm and ui_mcm.key_hold) then
+		return
+	end
+	local reverse = resolve_key_direction(key)
+	if reverse == nil then
+		return
+	end
+	local press_type = reverse and PRESS_TYPE_REVERSE or PRESS_TYPE
+	if press_type ~= 2 then
+		return
+	end
+	if ui_mcm.key_hold(reverse and "mark_switch_bind_reverse" or "mark_switch_bind", key) then
+		apply_active_mark(reverse)
+	end
+end
+
+function actor_on_update()
+	if not (db.actor and db.actor:alive()) then
+		return
+	end
+	
+	local wpn = db.actor:active_item()
+	if not wpn then
+		last_state = nil
+		return
+	end
+	
+	if not this_ini().sent or state_of(wpn) ~= last_state then send(wpn) end
+end
+
+function server_entity_on_unregister(obj)
+	if current_marks[obj.id] then
+		current_marks[obj.id] = nil
+	end
+	flatten_marks[obj.id] = nil
+	side_marks[obj.id] = nil
+end
+
+function save_state(m_data)
+	m_data.mark_switch_current_marks = current_marks
+	m_data.mark_switch_flatten_marks = flatten_marks
+	m_data.mark_switch_side_marks = side_marks
+end
+
+function load_state(m_data)
+	current_marks = type(m_data.mark_switch_current_marks) == "table" and m_data.mark_switch_current_marks or {}
+	flatten_marks = type(m_data.mark_switch_flatten_marks) == "table" and m_data.mark_switch_flatten_marks or {}
+	side_marks = type(m_data.mark_switch_side_marks) == "table" and m_data.mark_switch_side_marks or {}
+end
+
+function on_game_start()
+	init_bus()
+	init()
+	on_option_change()
+	RegisterScriptCallback("on_option_change", on_option_change)
+	RegisterScriptCallback("on_key_release", on_key_release)
+	RegisterScriptCallback("on_key_hold", on_key_hold)
+	RegisterScriptCallback("actor_on_update", actor_on_update)
+	RegisterScriptCallback("actor_on_weapon_zoom_type_changed", mark_switch_on_zoom_type_changed)
+	RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+	
+	--ver
+	RegisterScriptCallback("actor_on_update", try_replacement)
+end
+
+local replaced
+function try_replacement()
+	if replaced then
+		return
+	end
+	if magnifier_switch then
+	
+		local original_function = magnifier_switch.switch_magnifier
+		magnifier_switch.switch_magnifier = function(wpn, sec, new_sec, requested_state, ...)
+			wpn = wpn or (db.actor and db.actor:active_item())
+			sec = sec or (wpn and wpn:section())
+			if not (wpn and sec) then return original_function(wpn, sec, new_sec, requested_state, ...) end
+			local info = parse_parameters(wpn)
+			local ms_current = get(info, "ms_current", 0)
+			local replacement = original_function(wpn, sec, new_sec, requested_state, ...)
+			-- A server object (clone) has a numeric id; a game object an id() method.
+			local replacement_id = replacement and replacement.id
+			if type(replacement_id) == "function" then
+				replacement_id = replacement:id()
+			end
+			if replacement_id then
+				current_marks[replacement_id] = ms_current
+			end
+			return replacement
+		end
+		
+		replaced = true
+		-- Wrapped once, after the other switch_magnifier wrappers (hence the first update).
+		UnregisterScriptCallback("actor_on_update", try_replacement)
+	end
+end
+

@@ -1,0 +1,47 @@
+local current_owner
+local current_weapon_id
+local current_priority = 0
+
+local function normalize_id(weapon_or_id)
+	if type(weapon_or_id) == "number" then return weapon_or_id end
+	if weapon_or_id and weapon_or_id.id then return weapon_or_id:id() end
+	return nil
+end
+
+function can_claim(owner, weapon_or_id, priority)
+	local weapon_id = normalize_id(weapon_or_id)
+	if not (owner and weapon_id) then return false end
+	if not current_owner or current_weapon_id ~= weapon_id then return true end
+	if current_owner == owner then return true end
+	return (tonumber(priority) or 0) >= current_priority
+end
+
+function claim(owner, weapon_or_id, priority)
+	local weapon_id = normalize_id(weapon_or_id)
+	priority = tonumber(priority) or 0
+	if not can_claim(owner, weapon_id, priority) then return false end
+	current_owner = owner
+	current_weapon_id = weapon_id
+	current_priority = priority
+	return true
+end
+
+function owns(owner, weapon_or_id)
+	if current_owner ~= owner then return false end
+	local weapon_id = normalize_id(weapon_or_id)
+	return weapon_id == nil or current_weapon_id == weapon_id
+end
+
+function release(owner, weapon_or_id, disable_adjust)
+	if not owns(owner, weapon_or_id) then return false end
+	current_owner = nil
+	current_weapon_id = nil
+	current_priority = 0
+	local tilt_active = weapon_cover_tilt and weapon_cover_tilt.is_tilt_enabled and weapon_cover_tilt.is_tilt_enabled()
+	if disable_adjust and not tilt_active and hud_adjust then hud_adjust.enabled(false) end
+	return true
+end
+
+function get_owner()
+	return current_owner, current_weapon_id, current_priority
+end

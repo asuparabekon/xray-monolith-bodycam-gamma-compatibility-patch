@@ -1,0 +1,4 @@
+-- Free Zoom is disabled by Free_ZoomV2_mcm.script in this patch.
+-- Override its companion patch too: it must not install a FOV-writing replacement.
+function on_game_start()
+end

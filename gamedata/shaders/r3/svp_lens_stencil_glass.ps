@@ -1,0 +1,13 @@
+// colour stays untouched (writes masked), the pass only stamps the lens stencil where the
+// deferred physical glass is the visible surface
+
+#include "scope_glass_material_payload.h"
+#include "scope_common.h"
+
+Texture2D scope_reference_visible_glass;
+
+float4 main(v_out I) : SV_Target
+{
+	if (!scope_glass_visible(scope_reference_visible_glass.Load(int3(I.hpos.xy, 0)).w)) discard;
+	return float4(0.0, 0.0, 0.0, 0.0);
+}

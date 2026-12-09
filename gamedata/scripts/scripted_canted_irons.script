@@ -1,0 +1,2107 @@
+-- Scripted canted irons for 3DSS.
+-- Tracks a real inventory item on a weapon and renders two scripted HUD meshes.
+
+local MAIN_ATTACHMENT = "scripted_canted_irons_main"
+local FRONT_ATTACHMENT = "scripted_canted_irons_front"
+local IRON_BONES = { "irons_on", "irons_off" }
+local CANTED_SIGHT_BONE = "canted_sight"
+local CANTED_LENS_BONE = "lens"
+local BLANK_RETICLE_TEXTURE = [[wpn\scope_reticles\blank]]
+local INSTALL_FUNCTOR = "scripted_canted_irons.precond_install"
+local RDS_FUNCTOR_PREFIX = "scripted_canted_irons.precond_install_rds_pos"
+local ATTACHMENT_IRONS = "canted_irons"
+local ATTACHMENT_RDS = "rds"
+local ATTACHMENT_STANDARD_IRONS = "standard_irons"
+
+local irons_by_weapon = {}
+standard_irons_by_weapon = {}
+default_secondary_initialized = {}
+local known_irons = {}
+local rds_scope_sections = {}
+local hides_irons_scope_sections = {}
+local blocks_irons_scope_sections = {}
+local red_dot_scope_sections = {}
+local transforms = {}
+local canted_irons_aim_state = {}
+local clone_patch_installed = false
+local applied_visual_models = {}
+applied_secondary_motions = {}
+local item_weapon_patch_installed = false
+local addon_hook_installed = false
+local cover_tilt_callback_installed = false
+local original_attach_addon
+local original_detach_addon
+local weapon_has_rds_scope
+local weapon_has_hides_irons_scope
+local weapon_has_red_dot_scope
+local migrate_entry
+-- Runtime APIs remain module fields for side-module ownership and compatibility.
+
+-- Hook for a side module that owns the secondary sights on some guns (OWC on
+-- its guns: owc_rail_sights, through owc_3dss_bridge). Returns that module's API
+-- for the weapon, or nil (this script owns them). On such a gun this script keeps
+-- no entries, draws nothing, never aims or flips anything, and its public
+-- functions answer from that API: canted_entry, standard_entry, update_visuals,
+-- precond_install, precond_install_rds, install_irons, install_rds, remove_irons,
+-- remove_standard_irons, precond_remove, precond_remove_standard,
+-- is_install_blocked, is_blocked_by_scope, rds_slot_available, get_compatible_sections.
+function external_owner(weapon)
+	return nil
+end
+
+function external_api(weapon)
+	if not (weapon and IsWeapon(weapon)) then return nil end
+	local api = external_owner(weapon)
+	-- Nothing of this script's own on such a gun (entries a save kept from before go).
+	if api then
+		irons_by_weapon[weapon:id()] = nil
+		standard_irons_by_weapon[weapon:id()] = nil
+	end
+	return api
+end
+
+function canted_entry(weapon)
+	local api = external_api(weapon)
+	if api then return api.canted_entry(weapon) end
+	return weapon and irons_by_weapon[weapon:id()] or nil
+end
+
+function standard_entry(weapon)
+	local api = external_api(weapon)
+	if api then return api.standard_entry(weapon) end
+	return weapon and standard_irons_by_weapon[weapon:id()] or nil
+end
+
+function any_entry(weapon)
+	return canted_entry(weapon) or standard_entry(weapon)
+end
+
+local function trim(value)
+	return value and value:match("^%s*(.-)%s*$") or ""
+end
+
+local function notify(text)
+	printf("[SCRIPTED CANTED IRONS] %s", text)
+	if db.actor then
+		news_manager.send_tip(db.actor, text, nil, nil, 5000)
+	end
+end
+
+local function get_inherited_list(sec, key)
+	local value = z_3dss_shared.inherited_string(sec, key)
+	if not value or value == "" then return {} end
+	local result = {}
+	local parts = str_explode(value, ",")
+	for _, part in ipairs(parts) do
+		local item = trim(part)
+		if item ~= "" then
+			result[#result + 1] = item
+		end
+	end
+	return result
+end
+
+local function get_visual_list(sec, key)
+	return get_inherited_list(sec, key)
+end
+
+local function canted_visual_count(entry)
+	if not (entry and entry.section) then return 0 end
+	local rear = get_visual_list(entry.section, "rear_iron_visual")
+	local front = get_visual_list(entry.section, "front_iron_visual")
+	return math.max(#rear, #front)
+end
+
+local function normalize_model_index(index, count)
+	if count <= 0 then return 1 end
+	index = math.floor(tonumber(index) or 1)
+	return ((index - 1) % count) + 1
+end
+
+local function get_canted_visual(entry, key, index)
+	local visuals = get_visual_list(entry.section, key)
+	if #visuals == 0 then return nil end
+	return visuals[index] or visuals[1]
+end
+local function base_section(section)
+	return section and (ini_sys:r_string_ex(section, "parent_section") or section)
+end
+
+local function get_wpn_base(weapon)
+	return weapon and base_section(weapon:section())
+end
+
+local function get_weapon_ltx_string(weapon, key)
+	local sec = weapon and weapon:section()
+	local base = get_wpn_base(weapon)
+	return ini_sys:r_string_ex(sec or "", key) or ini_sys:r_string_ex(base or "", key)
+end
+
+-- Hook for side modules (e.g. OWC) that mount canted sights on their own
+-- keys. Returns the canted parent bone for a weapon without
+-- canted_sights_bone / canted_irons_bone, which also makes the weapon
+-- canted-capable. Default: nil (the LTX key is required).
+function canted_bone_override(weapon)
+	return nil
+end
+
+-- Hooks for side modules that place canted sights themselves (OWC rails).
+-- canted_sight_allowed_override: true / false decides whether item_section
+-- can go on the weapon instead of canted_sights / default_secondary_sights;
+-- nil leaves it to them. canted_slot_open_override: true / false decides
+-- whether red dot position slot (1-3) takes a sight instead of open_slots,
+-- and the standard irons' slot; nil leaves it to them.
+function canted_sight_allowed_override(weapon, item_section)
+	return nil
+end
+
+function canted_slot_open_override(weapon, slot)
+	return nil
+end
+
+-- The sections of canted sights and irons the weapon takes (a list), instead
+-- of default_secondary_sights + canted_sights; nil leaves it to them.
+function allowed_canted_sight_sections_override(weapon)
+	return nil
+end
+
+-- Hook for side modules whose attached scope is not encoded in the weapon
+-- section name. Returns the attached scope item section, or nil.
+function attached_scope_section_override(weapon)
+	return nil
+end
+
+-- Optional rule-only sections supplied by side modules. Unlike the single
+-- primary scope override above, this may return a table so physically attached
+-- accessories such as magnifiers can participate in has_rds/hides/blocks rules.
+function attached_rule_sections_override(weapon)
+	return nil
+end
+
+local function get_canted_irons_bone(weapon)
+	return get_weapon_ltx_string(weapon, "canted_sights_bone")
+		or get_weapon_ltx_string(weapon, "canted_irons_bone")
+		or canted_bone_override(weapon)
+		or "wpn_body"
+end
+
+local function active_weapon()
+	local weapon = db.actor and db.actor:active_item()
+	if not (weapon and weapon:cast_Weapon()) then return nil end
+	return weapon
+end
+
+local function resolve_weapon(weapon)
+	if weapon and IsWeapon(weapon) then return weapon end
+	local slot_weapon = item_weapon and item_weapon.get_weapon_slot and item_weapon.get_weapon_slot()
+	if slot_weapon and IsWeapon(slot_weapon) then return slot_weapon end
+	return active_weapon()
+end
+
+local function vector_string_to_transform(value, fallback)
+	local parts = str_explode(value or fallback, ",")
+	return tonumber(trim(parts[1])) or 0, tonumber(trim(parts[2])) or 0, tonumber(trim(parts[3])) or 0
+end
+
+local function vector_from_string(value, fallback)
+	local x, y, z = vector_string_to_transform(value, "0,0,0")
+	if not value and fallback then
+		return { x = fallback.x, y = fallback.y, z = fallback.z }
+	end
+	return { x = x, y = y, z = z }
+end
+
+local function read_vector(section, key, fallback)
+	return vector_from_string(ini_sys:r_string_ex(section, key), fallback)
+end
+
+local function read_hud_vector(section, key, fallback)
+	local widescreen = ini_sys:r_string_ex(section, key .. "_16x9")
+	return vector_from_string(widescreen or ini_sys:r_string_ex(section, key), fallback)
+end
+
+local function set_adjust_vector(offset_type, index, value)
+	hud_adjust.set_vector(offset_type, index, value.x, value.y, value.z)
+end
+
+local function read_canted_aim_vector(section, key)
+	local value = ini_sys:r_string_ex(section, key .. "_16x9") or ini_sys:r_string_ex(section, key)
+	if not value then return nil end
+	return vector_from_string(value)
+end
+local function hud_section_for_weapon(weapon)
+	local weapon_section = weapon and weapon:section()
+	local hud_section = weapon_section and ini_sys:r_string_ex(weapon_section, "hud")
+	if hud_section and ini_sys:section_exist(hud_section) then return hud_section end
+end
+
+local function hand_aim_offsets(weapon)
+	local zero = { x = 0, y = 0, z = 0 }
+	local hud_section = hud_section_for_weapon(weapon)
+	if not hud_section then return zero, zero, zero, zero, zero, zero, 1 end
+	return read_hud_vector(hud_section, "hands_position", zero),
+		read_hud_vector(hud_section, "hands_orientation", zero),
+		read_hud_vector(hud_section, "attach_base_hud_offset_pos", zero),
+		read_hud_vector(hud_section, "attach_base_hud_offset_rot", zero),
+		read_hud_vector(hud_section, "attach_mount_hud_offset_pos", zero),
+		read_hud_vector(hud_section, "attach_mount_hud_offset_rot", zero),
+		ini_sys:r_float_ex(hud_section, "attach_scale") or 1
+end
+
+function saved_aim_prefix(entry)
+	return entry and is_standard_secondary_sight(entry.section) and "iron_aim" or "canted_aim"
+end
+
+function read_saved_secondary_aim(section, item_section, entry)
+	local prefix = saved_aim_prefix(entry)
+	local pos_key = prefix .. "_pos_" .. item_section
+	local rot_key = prefix .. "_rot_" .. item_section
+	local position = read_canted_aim_vector(section, pos_key)
+	local rotation = read_canted_aim_vector(section, rot_key)
+	-- Existing authored canted keys remain a migration fallback when an item is
+	-- changed from a canted sight to standard irons.
+	if prefix == "iron_aim" and not (position and rotation) then
+		position = read_canted_aim_vector(section, "canted_aim_pos_" .. item_section)
+		rotation = read_canted_aim_vector(section, "canted_aim_rot_" .. item_section)
+	end
+	if not (position and rotation) then return nil end
+	return { pos = position, rot = rotation }
+end
+
+local runtime_hud_adjust_weapon_id
+local blanked_reflex_reticles = {}
+
+local function is_regular_reflex_shader(shader)
+	local name = string.lower(tostring(shader or ""))
+	name = string.gsub(name, "\\", "/")
+	name = string.match(name, "([^/]+)$") or name
+	return name == "reflex_reticle"
+		or name == "reflex_reticle_3db"
+		or name == "models_reflex_reticle"
+		or name == "models_reflex_reticle_3db"
+end
+
+local function blank_regular_reflex_reticles(weapon)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	local id = weapon:id()
+	if blanked_reflex_reticles[id] then return true end
+
+	local ok, shaders = pcall(function() return weapon:get_shaders(true) end)
+	if not (ok and shaders) then return false end
+
+	local materials = {}
+	for visual_id, material in pairs(shaders) do
+		local numeric_id = tonumber(visual_id)
+		local shader = material and material.shader
+		local texture = material and material.texture
+		if numeric_id and numeric_id > 0 and texture and is_regular_reflex_shader(shader) then
+			local changed = pcall(function()
+				weapon:set_shader(numeric_id, nil, BLANK_RETICLE_TEXTURE, true)
+			end)
+			if changed then
+				materials[#materials + 1] = {
+					id = numeric_id,
+					texture = tostring(texture),
+				}
+			end
+		end
+	end
+
+	if #materials == 0 then return false end
+	blanked_reflex_reticles[id] = {
+		section = weapon:section(),
+		materials = materials,
+	}
+	return true
+end
+
+local function restore_regular_reflex_reticles(weapon)
+	local id = weapon and weapon:id()
+	local state = id and blanked_reflex_reticles[id]
+	if not state then return false end
+
+	if weapon and IsWeapon(weapon) and weapon:section() == state.section then
+		for _, material in ipairs(state.materials) do
+			pcall(function()
+				weapon:set_shader(material.id, nil, material.texture, true)
+			end)
+		end
+	end
+	blanked_reflex_reticles[id] = nil
+	return true
+end
+
+local function standard_hud_editor_open()
+	return ui_debug_wpn_hud
+		and ui_debug_wpn_hud.GUI
+		and ui_debug_wpn_hud.GUI:IsShown()
+end
+
+local function is_active_actor_weapon(weapon)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	local active = active_weapon()
+	return active ~= nil and active:id() == weapon:id()
+end
+
+local function prime_runtime_hud_adjust(weapon, aim_position_override, aim_rotation_override, aim_index)
+	if not is_active_actor_weapon(weapon) then return false end
+	if standard_hud_editor_open() then return false end
+	if not (weapon and IsWeapon(weapon) and hud_adjust) then return false end
+	local weapon_section = weapon:section()
+	local hud_section = weapon_section and ini_sys:r_string_ex(weapon_section, "hud")
+	if not (hud_section and ini_sys:section_exist(hud_section)) then return false end
+	if not hud_adjust_owner.can_claim("canted", weapon, 20) then return false end
+
+	local zero = { x = 0, y = 0, z = 0 }
+	local offset_keys = {
+		[0] = { "hands_position", "hands_orientation" },
+		[1] = { "aim_hud_offset_pos", "aim_hud_offset_rot" },
+		[2] = { "gl_hud_offset_pos", "gl_hud_offset_rot" },
+		[3] = { "aim_hud_offset_alt_pos", "aim_hud_offset_alt_rot" },
+		[4] = { "lowered_hud_offset_pos", "lowered_hud_offset_rot" },
+		[5] = { "base_hud_offset_pos", "base_hud_offset_rot" },
+		[6] = { "attach_base_hud_offset_pos", "attach_base_hud_offset_rot" },
+		[7] = { "attach_mount_hud_offset_pos", "attach_mount_hud_offset_rot" },
+	}
+
+	local tilt_active = weapon_cover_tilt and weapon_cover_tilt.is_tilt_enabled and weapon_cover_tilt.is_tilt_enabled()
+	for index, keys in pairs(offset_keys) do
+		if index ~= 0 or not tilt_active then
+			set_adjust_vector(0, index, read_hud_vector(hud_section, keys[1], zero))
+			set_adjust_vector(1, index, read_hud_vector(hud_section, keys[2], zero))
+		end
+	end
+
+	local aim_position = read_hud_vector(hud_section, "aim_hud_offset_pos", zero)
+	local aim_rotation = read_hud_vector(hud_section, "aim_hud_offset_rot", zero)
+	local default_alt_position = read_hud_vector(hud_section, "aim_hud_offset_alt_pos", aim_position)
+	local default_alt_rotation = read_hud_vector(hud_section, "aim_hud_offset_alt_rot", aim_rotation)
+	aim_index = aim_index == 1 and 1 or 3
+	local target_position = aim_index == 1 and aim_position or default_alt_position
+	local target_rotation = aim_index == 1 and aim_rotation or default_alt_rotation
+	target_position = aim_position_override or target_position
+	target_rotation = aim_rotation_override or target_rotation
+	set_adjust_vector(0, 1, aim_index == 1 and target_position or aim_position)
+	set_adjust_vector(1, 1, aim_index == 1 and target_rotation or aim_rotation)
+	set_adjust_vector(0, 3, aim_index == 3 and target_position or default_alt_position)
+	set_adjust_vector(1, 3, aim_index == 3 and target_rotation or default_alt_rotation)
+	set_adjust_vector(0, 8, aim_index == 1 and target_position or aim_position)
+	set_adjust_vector(1, 8, aim_index == 1 and target_rotation or aim_rotation)
+	set_adjust_vector(0, 9, aim_index == 3 and target_position or default_alt_position)
+	set_adjust_vector(1, 9, aim_index == 3 and target_rotation or default_alt_rotation)
+	set_adjust_vector(0, 12, read_vector(hud_section, "item_position", zero))
+	set_adjust_vector(1, 12, read_vector(hud_section, "item_orientation", zero))
+
+	hud_adjust.set_value("attach_scale", ini_sys:r_float_ex(hud_section, "attach_scale") or 1)
+	hud_adjust.set_value("scope_zoom_factor", ini_sys:r_float_ex(weapon_section, "scope_zoom_factor") or 0)
+	hud_adjust.set_value("gl_zoom_factor", ini_sys:r_float_ex(weapon_section, "gl_zoom_factor") or 0)
+	hud_adjust.set_value("scope_zoom_factor_alt", ini_sys:r_float_ex(weapon_section, "scope_zoom_factor_alt") or 0)
+	hud_adjust.enabled(true)
+	hud_adjust_owner.claim("canted", weapon, 20)
+	runtime_hud_adjust_weapon_id = weapon:id()
+	return true
+end
+
+local function release_runtime_hud_adjust(weapon)
+	if not runtime_hud_adjust_weapon_id then return false end
+	if weapon and runtime_hud_adjust_weapon_id ~= weapon:id() then return false end
+
+	local owner_id = runtime_hud_adjust_weapon_id
+	runtime_hud_adjust_weapon_id = nil
+	local disable_adjust = not standard_hud_editor_open()
+	return hud_adjust_owner.release("canted", owner_id, disable_adjust)
+end
+
+local function clear_canted_alt_aim(weapon)
+	restore_regular_reflex_reticles(weapon)
+	local released = release_runtime_hud_adjust(weapon)
+	local active = active_weapon()
+	if released and weapon and active and active:id() == weapon:id()
+		and magnifier_switch and type(magnifier_switch.restore_effective_hud_profile) == "function" then
+		magnifier_switch.restore_effective_hud_profile(weapon)
+	end
+	return true
+end
+
+local function install_standard_hud_editor_compat()
+	if not (ui_debug_wpn_hud and type(ui_debug_wpn_hud.start) == "function") then return false end
+	if ui_debug_wpn_hud._scripted_canted_irons_start_patch then return true end
+
+	local original_start = ui_debug_wpn_hud.start
+	ui_debug_wpn_hud.start = function(owner)
+		release_runtime_hud_adjust()
+		return original_start(owner)
+	end
+	ui_debug_wpn_hud._scripted_canted_irons_start_patch = true
+	return true
+end
+
+local function canted_aim_item_key(entry, slot_override)
+	if entry and entry.kind == ATTACHMENT_RDS and (slot_override or entry.rds_slot) then
+		local slot = tonumber(slot_override or entry.rds_slot) or 1
+		if slot == 1 then return entry.section end
+		return tostring(entry.section) .. "_pos" .. tostring(slot)
+	end
+	return entry and entry.section
+end
+
+local function legacy_canted_aim_item_key(entry, slot_override)
+	if not (entry and entry.kind == ATTACHMENT_RDS) then return nil end
+	local slot = tonumber(slot_override or entry.rds_slot)
+	if slot ~= 1 then return nil end
+	return tostring(entry.section) .. "_pos1"
+end
+
+local function weapon_has_ltx_key(weapon, key)
+	return get_weapon_ltx_string(weapon, key) ~= nil
+end
+
+local function configured_canted_model_index(weapon, entry, count, slot_override)
+	if count <= 1 then return 1 end
+	local item_key = canted_aim_item_key(entry, slot_override)
+	if not item_key then return 1 end
+	local prefix = "canted_aim_pos_" .. item_key .. "_"
+	local legacy_item_key = legacy_canted_aim_item_key(entry, slot_override)
+	local legacy_prefix = legacy_item_key and ("canted_aim_pos_" .. legacy_item_key .. "_") or nil
+	for index = 2, count do
+		local key = prefix .. tostring(index)
+		local legacy_key = legacy_prefix and (legacy_prefix .. tostring(index)) or nil
+		if weapon_has_ltx_key(weapon, key)
+			or weapon_has_ltx_key(weapon, key .. "_16x9")
+			or (legacy_key and (weapon_has_ltx_key(weapon, legacy_key) or weapon_has_ltx_key(weapon, legacy_key .. "_16x9")))
+		then
+			return index
+		end
+	end
+	return 1
+end
+
+local function canted_model_index_for_weapon(weapon, entry, count, slot_override)
+	if entry and entry.model_index then
+		return normalize_model_index(entry.model_index, count)
+	end
+	return configured_canted_model_index(weapon, entry, count, slot_override)
+end
+
+local function canted_aim_item_key_for_weapon(weapon, entry, count, slot_override)
+	local item_key = canted_aim_item_key(entry, slot_override)
+	local model_index = canted_model_index_for_weapon(weapon, entry, count, slot_override)
+	if model_index > 1 then
+		return tostring(item_key) .. "_" .. tostring(model_index)
+	end
+	return item_key
+end
+
+local function legacy_canted_aim_item_key_for_weapon(weapon, entry, count, slot_override)
+	local item_key = legacy_canted_aim_item_key(entry, slot_override)
+	if not item_key then return nil end
+	local model_index = canted_model_index_for_weapon(weapon, entry, count, slot_override)
+	if model_index > 1 then
+		return tostring(item_key) .. "_" .. tostring(model_index)
+	end
+	return item_key
+end
+
+local function get_canted_aim_value(weapon, entry)
+	if not (weapon and entry) then return nil end
+	local active_section = weapon:section()
+	local base_weapon_section = entry.wpn_base or get_wpn_base(weapon)
+	local target_section = active_section or base_weapon_section
+	if not target_section then return nil end
+	local primary_item_key = canted_aim_item_key_for_weapon(weapon, entry, canted_visual_count(entry))
+	local legacy_item_key = legacy_canted_aim_item_key_for_weapon(weapon, entry, canted_visual_count(entry))
+	local base_item_key = canted_aim_item_key(entry)
+	local function read_from_section(section)
+		if not section then return nil end
+		local aim = read_saved_secondary_aim(section, primary_item_key, entry)
+		if aim then return aim end
+
+		aim = legacy_item_key and read_saved_secondary_aim(section, legacy_item_key, entry) or nil
+		if aim then return aim end
+
+		if primary_item_key ~= base_item_key then
+			aim = read_saved_secondary_aim(section, base_item_key, entry)
+			if aim then return aim end
+		end
+
+		if primary_item_key ~= entry.section then
+			aim = read_saved_secondary_aim(section, entry.section, entry)
+			if aim then return aim end
+		end
+	end
+
+	local aim = read_from_section(active_section)
+	local source_section = aim and active_section or nil
+	if not aim and base_weapon_section ~= active_section then
+		aim = read_from_section(base_weapon_section)
+		source_section = aim and base_weapon_section or nil
+	end
+
+	if aim then
+		return aim, source_section
+	end
+
+	return nil, target_section
+end
+
+-- Hook for side modules (e.g. OWC) that position the ALT aim themselves.
+-- Default: this script owns canted ALT aim.
+function alt_hud_owned_elsewhere(weapon)
+	return false
+end
+
+function apply_secondary_sight_aim(weapon, aim_index)
+	if not is_active_actor_weapon(weapon) then return false end
+	if external_api(weapon) then return false end
+	local entry = aim_index == 1 and standard_entry(weapon) or canted_entry(weapon)
+	if not entry then
+		clear_canted_alt_aim(weapon)
+		return false
+	end
+	local primary = aim_index == 1
+	if (primary and not secondary_sight_owns_primary(weapon))
+		or (not primary and not secondary_sight_owns_alt(weapon))
+	then
+		clear_canted_alt_aim(weapon)
+		return false
+	end
+
+	-- Checked before reading canted_aim_* so authored offsets never apply
+	-- for a frame when another module owns the ALT HUD position.
+	if not primary and alt_hud_owned_elsewhere(weapon) then
+		release_runtime_hud_adjust(weapon)
+		return false
+	end
+
+	local aim, section = get_canted_aim_value(weapon, entry)
+	if not (section and ini_sys:section_exist(section)) then
+		clear_canted_alt_aim(weapon)
+		return false
+	end
+
+	if not aim then
+		clear_canted_alt_aim(weapon)
+		return false
+	end
+
+	local _, _, attach_base_pos, attach_base_rot, attach_mount_pos, attach_mount_rot, attach_scale = hand_aim_offsets(weapon)
+	local adjusted_position = {
+		x = (aim.pos.x - attach_base_pos.x + attach_mount_pos.x) / attach_scale,
+		y = (aim.pos.y - attach_base_pos.y + attach_mount_pos.y) / attach_scale,
+		z = (aim.pos.z - attach_base_pos.z + attach_mount_pos.z) / attach_scale,
+	}
+	local adjusted_rotation = {
+		x = -(aim.rot.x - attach_base_rot.x + attach_mount_rot.x),
+		y = -(aim.rot.y - attach_base_rot.y + attach_mount_rot.y),
+		z = aim.rot.z - attach_base_rot.z + attach_mount_rot.z,
+	}
+	return prime_runtime_hud_adjust(weapon, adjusted_position, adjusted_rotation, aim_index)
+end
+
+local function apply_canted_alt_aim(weapon)
+	return apply_secondary_sight_aim(weapon, 3)
+end
+
+function apply_standard_primary_aim(weapon)
+	return apply_secondary_sight_aim(weapon, 1)
+end
+
+local function scale_value_to_transform(value)
+	local uniform = tonumber(value) or 1
+	if value and string.find(value, ",") then
+		local parts = str_explode(value, ",")
+		return tonumber(trim(parts[1])) or uniform,
+			tonumber(trim(parts[2])) or uniform,
+			tonumber(trim(parts[3])) or uniform
+	end
+	return uniform, uniform, uniform
+end
+
+local function scale_string_to_transform(section, key)
+	local value = ini_sys:r_string_ex(section, key)
+	return scale_value_to_transform(value)
+end
+
+local function read_weapon_transform(weapon)
+	local sec = weapon:section()
+	local base = get_wpn_base(weapon) or sec
+	local entry = any_entry(weapon)
+	local pos_key = "canted_sights_pos"
+	local rot_key = "canted_sights_rot"
+	local scale_key = "canted_sights_scale"
+	if entry and entry.kind == ATTACHMENT_RDS and entry.rds_slot then
+		pos_key = "canted_rds_position" .. tostring(entry.rds_slot)
+		rot_key = "canted_rds_orientation" .. tostring(entry.rds_slot)
+		scale_key = "canted_rds_scale" .. tostring(entry.rds_slot)
+	end
+	local shared_pos = ini_sys:r_string_ex(sec, "canted_sights_pos") or ini_sys:r_string_ex(base, "canted_sights_pos")
+		or ini_sys:r_string_ex(sec, "canted_irons_pos") or ini_sys:r_string_ex(base, "canted_irons_pos")
+	local shared_rot = ini_sys:r_string_ex(sec, "canted_sights_rot") or ini_sys:r_string_ex(base, "canted_sights_rot")
+		or ini_sys:r_string_ex(sec, "canted_irons_rot") or ini_sys:r_string_ex(base, "canted_irons_rot")
+	local shared_scale = ini_sys:r_string_ex(sec, "canted_sights_scale") or ini_sys:r_string_ex(base, "canted_sights_scale")
+		or ini_sys:r_string_ex(sec, "canted_irons_scale") or ini_sys:r_string_ex(base, "canted_irons_scale")
+	local pos_value = ini_sys:r_string_ex(sec, pos_key) or ini_sys:r_string_ex(base, pos_key)
+	local rot_value = ini_sys:r_string_ex(sec, rot_key) or ini_sys:r_string_ex(base, rot_key)
+	local scale_value = ini_sys:r_string_ex(sec, scale_key) or ini_sys:r_string_ex(base, scale_key)
+	pos_value = pos_value or shared_pos
+	rot_value = rot_value or shared_rot
+	scale_value = scale_value or shared_scale
+	local x, y, z = vector_string_to_transform(pos_value, "0,0,0")
+	local rx, ry, rz = vector_string_to_transform(rot_value, "0,0,0")
+	local sx, sy, sz = scale_value_to_transform(scale_value)
+	return { x = x, y = y, z = z, rx = rx, ry = ry, rz = rz, sx = sx, sy = sy, sz = sz, parent_bone = get_canted_irons_bone(weapon) }
+end
+
+local function read_front_transform(weapon)
+	local sec = weapon:section()
+	local base = get_wpn_base(weapon) or sec
+	local pos_sec = ini_sys:r_string_ex(sec, "front_iron_pos") and sec or base
+	local rot_sec = ini_sys:r_string_ex(sec, "front_iron_rot") and sec or base
+	local scale_sec = ini_sys:r_string_ex(sec, "front_iron_scale") and sec or base
+	local x, y, z = vector_string_to_transform(ini_sys:r_string_ex(pos_sec, "front_iron_pos"), "0,0,0")
+	local rx, ry, rz = vector_string_to_transform(ini_sys:r_string_ex(rot_sec, "front_iron_rot"), "0,0,0")
+	local sx, sy, sz = scale_string_to_transform(scale_sec, "front_iron_scale")
+	return { x = x, y = y, z = z, rx = rx, ry = ry, rz = rz, sx = sx, sy = sy, sz = sz, parent_bone = get_canted_irons_bone(weapon) }
+end
+
+local function apply_transform(attachment, value)
+	if not (attachment and value) then return end
+	attachment:set_position(value.x, value.y, value.z)
+	attachment:set_rotation(value.rx, value.ry, value.rz)
+	attachment:set_scale(value.sx, value.sy, value.sz)
+	attachment:set_parent_bone(value.parent_bone)
+end
+
+local function state_key(weapon, target)
+	local entry = weapon and irons_by_weapon[weapon:id()]
+	local suffix = "|" .. tostring((entry and entry.kind) or ATTACHMENT_IRONS) .. "|" .. tostring((entry and entry.rds_slot) or 0)
+	-- Keyed by the weapon's own section: the transform reads it before the base section.
+	if target == "front" then
+		return "front:" .. tostring(weapon:section()) .. suffix
+	end
+	return "main:" .. tostring(weapon:section()) .. suffix
+end
+
+local function default_transform(weapon, target)
+	if target == "front" then
+		return read_front_transform(weapon)
+	end
+	return read_weapon_transform(weapon)
+end
+
+local function transform_state(weapon, target)
+	local key = state_key(weapon, target)
+	if not transforms[key] then
+		transforms[key] = default_transform(weapon, target)
+	end
+	return transforms[key]
+end
+
+-- Hook for side modules that render sights as child attachments. It controls
+-- only irons/canted bones baked into the weapon HUD, never attachment children.
+-- bone: the bone about to be set, or a list (any of them may be); nil: the whole weapon.
+function allow_weapon_bone_controls(weapon, bone) return true end
+
+local function set_bone_visible(wpn, bone, visible)
+	if allow_weapon_bone_controls(wpn, bone) == false then return end
+	wpn:set_bone_visible(bone, visible, true, true)
+	wpn:set_bone_visible(bone, visible, true, false)
+end
+
+local function force_hide_irons(weapon)
+	for _, bone in ipairs(IRON_BONES) do
+		set_bone_visible(weapon, bone, false)
+	end
+	set_bone_visible(weapon, CANTED_SIGHT_BONE, false)
+end
+
+local function is_canted_alt_aim_active(weapon, zoom_type_override)
+	local c_weapon = weapon and weapon:cast_Weapon()
+	if not c_weapon then return false end
+	local ok_zoomed, zoomed = pcall(function() return c_weapon:IsZoomed() end)
+	local ok_zoomtype, zoomtype = true, zoom_type_override
+	if zoomtype == nil then
+		ok_zoomtype, zoomtype = pcall(function() return c_weapon:GetZoomType() end)
+	end
+	return ok_zoomed and zoomed and ok_zoomtype and zoomtype == 1
+end
+
+local function set_attachment_bone_visible(attachment, bone, visible)
+	if not attachment then return end
+	pcall(function() attachment:set_bone_visible(bone, visible, true) end)
+end
+
+function secondary_motion(section, on)
+	return z_3dss_shared.inherited_string(section, on and "secondary_sight_on_motion" or "secondary_sight_off_motion")
+end
+
+-- Hook for side modules (e.g. OWC) that render the irons as their own
+-- children. which = "rear" or "front". Default: this script's attachments.
+function irons_attachment(weapon, which, entry)
+	return weapon:get_attachment(which == "front" and FRONT_ATTACHMENT or MAIN_ATTACHMENT)
+end
+
+function update_secondary_sight_motions(weapon, entry, on)
+	if not (weapon and entry and entry.kind == ATTACHMENT_IRONS) then return end
+	local id = weapon:id()
+	local applied = applied_secondary_motions[id]
+	if not applied then applied = {}; applied_secondary_motions[id] = applied end
+	for _, which in ipairs({ "rear", "front" }) do
+		local attachment = irons_attachment(weapon, which, entry)
+		local motion = secondary_motion(entry.section, on)
+		if attachment and motion then
+			local token = tostring(attachment)
+			local signature = tostring(entry.section) .. "|" .. tostring(motion)
+			local previous = applied[which]
+			if not previous or previous.signature ~= signature or previous.attachment ~= token then
+				-- New/rebuilt children take the held pose immediately. A state
+				-- change on the same child uses the motion's authored blend.
+				attachment:play_motion(motion, previous ~= nil and previous.attachment == token, 1)
+				applied[which] = { signature = signature, attachment = token }
+			end
+		else
+			applied[which] = nil
+		end
+	end
+end
+
+local function set_canted_rds_lens_visible(weapon, visible, entry)
+	if not weapon then return end
+	set_attachment_bone_visible(irons_attachment(weapon, "rear", entry), CANTED_LENS_BONE, visible)
+end
+
+local function update_scripted_irons_aim_bones(weapon)
+	if not (weapon and IsWeapon(weapon)) then return end
+	if external_api(weapon) then return end
+	local alt_aim = is_canted_alt_aim_active(weapon) and secondary_sight_owns_alt(weapon)
+	local entries = {}
+	local standard = standard_entry(weapon)
+	local canted = canted_entry(weapon)
+	if standard then entries[#entries + 1] = standard end
+	if canted then entries[#entries + 1] = canted end
+	for _, entry in ipairs(entries) do
+		local main = irons_attachment(weapon, "rear", entry)
+		local front = irons_attachment(weapon, "front", entry)
+		if entry.kind ~= ATTACHMENT_RDS then
+			local is_standard = is_standard_secondary_sight(entry.section)
+			-- Standard irons follow the primary optic only (they never own ALT); canted irons
+			-- flip with ALT. (The old "is_standard and ... or alt_aim" also flipped standard
+			-- irons with ALT whenever a canted sight was on.)
+			local pose_on
+			if is_standard then pose_on = not primary_sight_installed(weapon) else pose_on = alt_aim end
+			local hidden = is_standard and weapon_has_hides_irons_scope(weapon)
+			local hide_front, hide_rear = false, false
+			if is_standard and weapon_irons_hide_parts then
+				hide_front, hide_rear = weapon_irons_hide_parts(weapon)
+			end
+			local bones_applied = false
+			for _, pair in ipairs({ { main, hidden or hide_rear }, { front, hidden or hide_front } }) do
+				local attachment, part_hidden = pair[1], pair[2]
+				if attachment then
+					-- Bone 0 recursively hides the complete child for hides_irons.
+					set_attachment_bone_visible(attachment, 0, not part_hidden)
+					set_attachment_bone_visible(attachment, "on", not part_hidden and pose_on)
+					set_attachment_bone_visible(attachment, "off", not part_hidden and not pose_on)
+					bones_applied = true
+				end
+			end
+			-- One state per kind: standard irons and a canted sight on the same gun each keep
+			-- their own, so one's state never reads as the other's flip.
+			local states = canted_irons_aim_state[weapon:id()] or {}
+			canted_irons_aim_state[weapon:id()] = states
+			local state_key = is_standard and "standard" or "canted"
+			local previous = states[state_key]
+			update_secondary_sight_motions(weapon, entry, pose_on)
+			states[state_key] = pose_on
+			if bones_applied and previous ~= nil and previous ~= pose_on then
+				local snd = sound_object("interface\\irons_flip")
+				snd:play(db.actor)
+			end
+		else
+			applied_secondary_motions[weapon:id()] = nil
+			set_canted_rds_lens_visible(weapon, not alt_aim, entry)
+		end
+	end
+end
+
+local function has_scope(weapon, c_weapon)
+	if c_weapon:IsScopeAttached() then return true end
+
+	local section = weapon:section()
+	local parent_section = ini_sys:r_string_ex(section, "parent_section")
+	return parent_section and parent_section ~= "" and section ~= parent_section
+end
+
+function primary_sight_installed(weapon)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	if attached_scope_section_override(weapon) then return true end
+	local c_weapon = weapon:cast_Weapon()
+	return c_weapon ~= nil and has_scope(weapon, c_weapon) or false
+end
+
+-- Read by OWC as well as this script. Standard irons never own ALT; their
+-- per-item alignment replaces primary ADS only while no primary optic exists.
+function secondary_sight_owns_alt(weapon)
+	return canted_entry(weapon) ~= nil
+end
+
+function secondary_sight_owns_primary(weapon)
+	return standard_entry(weapon) ~= nil and not primary_sight_installed(weapon)
+end
+
+sync_secondary_sight_aim = function(weapon)
+	if external_api(weapon) then return end
+	local standard = standard_entry(weapon)
+	local canted = canted_entry(weapon)
+	if not (standard or canted) then
+		clear_canted_alt_aim(weapon)
+		return
+	end
+	if canted and is_canted_alt_aim_active(weapon) then
+		apply_canted_alt_aim(weapon)
+	elseif standard and secondary_sight_owns_primary(weapon) then
+		apply_standard_primary_aim(weapon)
+	else
+		clear_canted_alt_aim(weapon)
+	end
+end
+
+-- The built-in irons update_builtin_irons shows: irons_on, irons_off (true = shown); nil, nil when it leaves them.
+-- Public for OWC's world twins (user, Nov 28: the SVU's world model shows the same irons as its HUD on guns
+-- that aren't held).
+function builtin_irons_wanted(weapon)
+	if any_entry(weapon) then return false, false end
+	local c_weapon = weapon:cast_Weapon()
+	if not c_weapon then return nil, nil end
+	local scope_attached = has_scope(weapon, c_weapon)
+	local scope_hides_irons = weapon_has_hides_irons_scope(weapon)
+	local manual_hide_irons_off = z_3dss_hide_bones
+		and z_3dss_hide_bones.should_hide_irons_off
+		and z_3dss_hide_bones.should_hide_irons_off(weapon)
+	return not scope_attached, scope_attached and not scope_hides_irons and not manual_hide_irons_off
+end
+
+local BUILTIN_IRONS_BONES = { "irons_on", "irons_off", CANTED_SIGHT_BONE }
+local function update_builtin_irons(weapon)
+	if not (weapon and IsWeapon(weapon)) then return end
+	-- Each bone is checked again as it is set (set_bone_visible).
+	if allow_weapon_bone_controls(weapon, BUILTIN_IRONS_BONES) == false then return end
+	if any_entry(weapon) then
+		force_hide_irons(weapon)
+		return
+	end
+	local on, off = builtin_irons_wanted(weapon)
+	if on == nil then return end
+	set_bone_visible(weapon, "irons_on", on)
+	set_bone_visible(weapon, "irons_off", off)
+	set_bone_visible(weapon, CANTED_SIGHT_BONE, not (weapon_has_red_dot_scope(weapon) or weapon_has_rds_scope(weapon)))
+end
+
+function update_builtin_irons_public(weapon)
+	update_builtin_irons(weapon)
+end
+
+local function is_supported_weapon(weapon)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	local sec = weapon:section()
+	local base = get_wpn_base(weapon)
+	return ini_sys:r_string_ex(sec, "canted_sights_bone")
+		or ini_sys:r_string_ex(base or "", "canted_sights_bone")
+		or ini_sys:r_string_ex(sec, "canted_irons_bone")
+		or ini_sys:r_string_ex(base or "", "canted_irons_bone")
+		or canted_bone_override(weapon)
+end
+
+local function canted_sight_allowed(weapon, item_section)
+	local override = canted_sight_allowed_override(weapon, item_section)
+	if override ~= nil then return override == true end
+	local wanted = string.lower(tostring(item_section or ""))
+	for _, default in ipairs(get_default_secondary_sights(weapon)) do
+		if string.lower(default) == wanted then return true end
+	end
+	local allowed = get_weapon_ltx_string(weapon, "canted_sights") or get_weapon_ltx_string(weapon, "canted_sight")
+	if not allowed then return false end
+	for _, value in ipairs(str_explode(allowed, ",")) do
+		value = string.lower(trim(value))
+		if value == wanted then
+			return true
+		end
+	end
+	return false
+end
+
+local function get_allowed_canted_sight_sections(weapon)
+	local override = allowed_canted_sight_sections_override(weapon)
+	if override ~= nil then return override end
+	local allowed = get_weapon_ltx_string(weapon, "canted_sights") or get_weapon_ltx_string(weapon, "canted_sight")
+	local result = {}
+	local seen = {}
+	for _, default in ipairs(get_default_secondary_sights(weapon)) do
+		if not seen[default] then result[#result + 1] = default; seen[default] = true end
+	end
+	for _, value in ipairs(str_explode(allowed or "", ",")) do
+		value = trim(value)
+		if value ~= "" and not seen[value] then
+			seen[value] = true
+			result[#result + 1] = value
+		end
+	end
+	return result
+end
+
+local function ltx_bool(value)
+	if not value then return false end
+	value = string.lower(tostring(value))
+	return value == "true" or value == "1" or value == "yes" or value == "on"
+end
+
+local function section_has_rds(section)
+	return ltx_bool(z_3dss_shared.inherited_string(section, "has_rds"))
+end
+
+local function section_hides_irons(section)
+	return ltx_bool(z_3dss_shared.inherited_string(section, "hides_irons"))
+end
+
+local function section_blocks_irons(section)
+	return ltx_bool(z_3dss_shared.inherited_string(section, "blocks_irons"))
+end
+
+-- Opt-in on a standard-irons item. Unlike blocks_irons (a property of the
+-- attached optic), this lets the irons declare that any main sight displaces
+-- them and returns the item to inventory.
+function standard_irons_remove_with_main_sight(section)
+	return is_standard_secondary_sight(section)
+		and ltx_bool(z_3dss_shared.inherited_string(section, "remove_with_main_sight"))
+end
+
+function section_irons_hide_parts(section)
+	local raw = z_3dss_shared.inherited_string(section, "hides_irons_part")
+	local front, rear = false, false
+	for _, value in ipairs(str_explode(string.lower(tostring(raw or "")), ",")) do
+		value = trim(value)
+		front = front or value == "front" or value == "both"
+		rear = rear or value == "rear" or value == "back" or value == "both"
+	end
+	return front, rear
+end
+
+local function section_red_dot(section)
+	return ltx_bool(z_3dss_shared.inherited_string(section, "red_dot"))
+end
+
+local function rebuild_rds_scope_sections()
+	rds_scope_sections = {}
+	hides_irons_scope_sections = {}
+	blocks_irons_scope_sections = {}
+	red_dot_scope_sections = {}
+	if not (utils_data and utils_data.collect_sections) then return end
+	for sec in pairs(utils_data.collect_sections(ini_sys, { "addons_table" })) do
+		if section_has_rds(sec) then
+			rds_scope_sections[sec] = true
+		end
+		if section_hides_irons(sec) then
+			hides_irons_scope_sections[sec] = true
+		end
+		if section_blocks_irons(sec) then
+			blocks_irons_scope_sections[sec] = true
+		end
+		if section_red_dot(sec) then
+			red_dot_scope_sections[sec] = true
+		end
+	end
+end
+
+function attached_rule_sections(weapon)
+	local result, seen = {}, {}
+	local function add(section)
+		if type(section) == "string" and section ~= "" and not seen[section] then
+			seen[section] = true
+			result[#result + 1] = section
+		end
+	end
+	add(attached_scope_section_override(weapon))
+	local extra = attached_rule_sections_override(weapon)
+	if type(extra) == "table" then
+		for _, section in ipairs(extra) do add(section) end
+	else
+		add(extra)
+	end
+	return result
+end
+
+-- section_check reads the key on a scope a side module names (OWC native
+-- scopes and their model variants), which need not be listed in addons_table.
+local function weapon_has_scope_from_table(weapon, scope_sections, section_check)
+	if not weapon then return false end
+	for _, attached_scope in ipairs(attached_rule_sections(weapon)) do
+		if scope_sections[attached_scope] or (section_check and section_check(attached_scope)) then
+			return true
+		end
+	end
+	-- A scoped section is <base>_<scope> (item_weapon.attach_scope).
+	local section, base = weapon:section(), get_wpn_base(weapon)
+	if not (section and base) or section == base or section:sub(1, #base + 1) ~= base .. "_" then return false end
+	local scope = section:sub(#base + 2)
+	return scope_sections[scope] == true
+end
+
+weapon_has_rds_scope = function(weapon)
+	return weapon_has_scope_from_table(weapon, rds_scope_sections, section_has_rds)
+end
+
+weapon_has_hides_irons_scope = function(weapon)
+	return weapon_has_scope_from_table(weapon, hides_irons_scope_sections, section_hides_irons)
+end
+
+function weapon_irons_hide_parts(weapon)
+	if not weapon then return false, false end
+	local front, rear = false, false
+	for _, section in ipairs(attached_rule_sections(weapon)) do
+		local section_front, section_rear = section_irons_hide_parts(section)
+		front = front or section_front
+		rear = rear or section_rear
+	end
+	return front == true, rear == true
+end
+
+local function weapon_has_blocks_irons_scope(weapon)
+	return weapon_has_scope_from_table(weapon, blocks_irons_scope_sections, section_blocks_irons)
+end
+
+weapon_has_red_dot_scope = function(weapon)
+	return weapon_has_scope_from_table(weapon, red_dot_scope_sections, section_red_dot)
+end
+
+function weapon_has_main_sight(weapon)
+	if primary_sight_installed(weapon) then return true end
+	return #attached_rule_sections(weapon) > 0
+end
+
+local function is_canted_rds(item)
+	if not item then return false end
+	local sec = item:section()
+	local explicit = z_3dss_shared.inherited_string(sec, "sight_attachment_type")
+	if explicit ~= nil then return explicit == ATTACHMENT_RDS end
+	for i = 1, 3 do
+		if z_3dss_shared.inherited_string(sec, "use" .. tostring(i) .. "_functor") == RDS_FUNCTOR_PREFIX .. tostring(i) then
+			return true
+		end
+	end
+	return false
+end
+
+local function is_canted_irons(item)
+	if not item then return false end
+	if is_canted_rds(item) then return false end
+	local sec = item:section()
+	local explicit = z_3dss_shared.inherited_string(sec, "sight_attachment_type")
+	if explicit ~= nil then
+		return explicit == ATTACHMENT_IRONS or explicit == ATTACHMENT_STANDARD_IRONS
+	end
+	return z_3dss_shared.inherited_string(sec, "use1_functor") == INSTALL_FUNCTOR
+        or z_3dss_shared.inherited_string(sec, "rear_iron_visual") ~= nil
+end
+
+-- Standard irons are installed/swapped by the same item system as canted
+-- irons, but fold away and stop owning ALT aim while a primary optic exists.
+-- Missing sight_attachment_type keeps the existing canted-irons behavior.
+function is_standard_secondary_sight(section)
+	return z_3dss_shared.inherited_string(section, "sight_attachment_type") == ATTACHMENT_STANDARD_IRONS
+end
+
+-- A weapon/base section may begin with one standard-irons item and one canted
+-- sight already installed. Once initialized, removing either does not respawn
+-- it; both states are saved and follow scoped weapon clones.
+function get_default_secondary_sight(weapon)
+	return get_default_secondary_sights(weapon)[1]
+end
+
+function get_default_secondary_sights(weapon)
+	local value = get_weapon_ltx_string(weapon, "default_secondary_sights")
+	if not value or trim(value) == "" then
+		value = get_weapon_ltx_string(weapon, "default_secondary_sight")
+	end
+	local result = {}
+	local seen = {}
+	for _, section in ipairs(str_explode(value or "", ",")) do
+		section = trim(section)
+		if section ~= "" and not seen[section] then
+			seen[section] = true
+			result[#result + 1] = section
+		end
+	end
+	return result
+end
+
+function section_is_canted_irons(section)
+	if not (section and ini_sys:section_exist(section)) then return false end
+	return is_canted_irons({ section = function() return section end })
+end
+
+function section_is_canted_rds(section)
+	if not (section and ini_sys:section_exist(section)) then return false end
+	return is_canted_rds({ section = function() return section end })
+end
+
+function standard_secondary_slot(weapon)
+	return math.max(1, math.min(3, tonumber(get_weapon_ltx_string(weapon, "standard_secondary_slot")) or 1))
+end
+
+function initialize_default_secondary_sight(weapon)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	local id = weapon:id()
+	if irons_by_weapon[id] or standard_irons_by_weapon[id] then
+		default_secondary_initialized[id] = true
+		return false
+	end
+	if default_secondary_initialized[id] then return false end
+	default_secondary_initialized[id] = true
+
+	local installed = false
+	local defaults = get_default_secondary_sights(weapon)
+	-- Establish the reserved standard-irons position before choosing a canted
+	-- red-dot position, regardless of the order used in the LTX list.
+	for _, section in ipairs(defaults) do
+		if not ini_sys:section_exist(section) then
+			printf("[SCRIPTED CANTED IRONS] default secondary item %s on %s does not exist",
+				tostring(section), tostring(weapon:section()))
+		elseif is_standard_secondary_sight(section) then
+			if not standard_irons_by_weapon[id] then
+				standard_irons_by_weapon[id] = { section = section, cond = 1,
+					wpn_base = get_wpn_base(weapon), kind = ATTACHMENT_IRONS, spawned_default = true }
+				installed = true
+			else
+				printf("[SCRIPTED CANTED IRONS] %s has more than one default standard-irons item; ignored %s",
+					tostring(weapon:section()), tostring(section))
+			end
+		end
+	end
+	for _, section in ipairs(defaults) do
+		if ini_sys:section_exist(section) and not is_standard_secondary_sight(section) then
+			if not irons_by_weapon[id] and section_is_canted_rds(section) then
+			local slot = first_default_rds_slot and first_default_rds_slot(weapon)
+			if slot then
+				irons_by_weapon[id] = { section = section, cond = 1, wpn_base = get_wpn_base(weapon),
+					kind = ATTACHMENT_RDS, rds_slot = slot, spawned_default = true }
+				installed = true
+			else
+				printf("[SCRIPTED CANTED IRONS] no open position for default secondary sight %s on %s",
+					tostring(section), tostring(weapon:section()))
+			end
+			elseif not irons_by_weapon[id] and section_is_canted_irons(section) then
+			irons_by_weapon[id] = { section = section, cond = 1, wpn_base = get_wpn_base(weapon),
+				kind = ATTACHMENT_IRONS, spawned_default = true }
+			installed = true
+			else
+			printf("[SCRIPTED CANTED IRONS] extra or unsupported default secondary item %s on %s was ignored",
+				tostring(section), tostring(weapon:section()))
+			end
+		end
+	end
+	return installed
+end
+
+local function get_canted_rds_open_slots(weapon)
+	local open_slots = get_weapon_ltx_string(weapon, "open_slots") or get_weapon_ltx_string(weapon, "open_slot")
+	if not open_slots then return {} end
+	local parts = str_explode(open_slots, ",")
+	local slots = {}
+	for _, value in ipairs(parts) do
+		local parsed = tonumber(trim(value))
+		if parsed and parsed >= 1 and parsed <= 3 then
+			slots[#slots + 1] = parsed
+		end
+	end
+	return slots
+end
+
+local function is_canted_rds_slot_open(weapon, slot)
+	local override = canted_slot_open_override(weapon, slot)
+	if override ~= nil then return override == true end
+	if standard_entry(weapon) and standard_secondary_slot(weapon) == slot then return false end
+	local open_slots = get_canted_rds_open_slots(weapon)
+	if open_slots == true then return true end
+	for _, value in ipairs(open_slots) do
+		if value == slot then return true end
+	end
+	return false
+end
+
+function first_default_rds_slot(weapon)
+	for _, slot in ipairs(get_canted_rds_open_slots(weapon)) do
+		if is_canted_rds_slot_open(weapon, slot) then return slot end
+	end
+end
+
+local function has_canted_rds_position(weapon, slot)
+	return is_canted_rds_slot_open(weapon, slot)
+end
+
+-- Read-only for UIs: can a red dot be installed at position slot now (before
+-- choosing which one)? The gun position must be open (open_slots, not the
+-- standard irons' position).
+function rds_slot_available(weapon, slot)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	local api = external_api(weapon)
+	if api then return api.rds_slot_available(weapon, slot) end
+	return is_supported_weapon(weapon) and is_canted_rds_slot_open(weapon, slot) or false
+end
+
+local function update_canted_rds_slot_for_scope(weapon, entry)
+	if not (entry and entry.kind == ATTACHMENT_RDS) then return end
+	if is_canted_rds_slot_open(weapon, entry.rds_slot) then return end
+	local open_slots = get_canted_rds_open_slots(weapon)
+	if open_slots == true then return end
+	for _, slot in ipairs(open_slots) do
+		-- Skip positions reserved by standard irons.
+		if is_canted_rds_slot_open(weapon, slot) then
+			entry.rds_slot = slot
+			return
+		end
+	end
+	-- No free position: a sight that overlaps the standard-irons position
+	-- cannot stay installed.
+	return false
+end
+
+local function adjust_weight(weapon)
+	if not (weapon and IsWeapon(weapon)) then return end
+	local base_weight = SYS_GetParam(2, weapon:section(), "inv_weight") or 0
+	local entry = irons_by_weapon[weapon:id()]
+	if entry then
+		base_weight = base_weight + (SYS_GetParam(2, entry.section, "inv_weight") or 0)
+	end
+	local standard = standard_irons_by_weapon[weapon:id()]
+	if standard then
+		base_weight = base_weight + (SYS_GetParam(2, standard.section, "inv_weight") or 0)
+	end
+	weapon:set_weight(base_weight)
+end
+
+local function reset_visual_materials(weapon)
+	-- Restore while the old mesh IDs still belong to the old sight.
+	for _,name in ipairs({"z_3dss_canted_t12_reticle_shader", "z_3dss_thermal_reflex_passthrough"}) do
+		local module = rawget(_G, name)
+		if module and module.reset_canted_materials then module.reset_canted_materials(weapon) end
+	end
+	local shaders = rawget(_G, "z_3dss_shader_switcher")
+	if shaders and shaders.actor_on_weapon_zoom_out then shaders.actor_on_weapon_zoom_out(weapon) end
+end
+
+-- Hooks for side modules (e.g. OWC) that build the irons visuals themselves.
+-- external_visuals(weapon, section) returns true when it handled them; this
+-- script still owns installation, ALT aim and on/off bone state.
+-- on_remove_visuals(weapon) lets it clear its own children.
+function external_visuals(weapon, section)
+	return false
+end
+
+function external_standard_visuals(weapon, section)
+	return false
+end
+
+function on_remove_visuals(weapon)
+end
+
+function on_remove_standard_visuals(weapon)
+end
+
+local function remove_visuals(weapon)
+	if not weapon then return end
+	on_remove_visuals(weapon)
+	if weapon:get_attachment(MAIN_ATTACHMENT) or weapon:get_attachment(FRONT_ATTACHMENT) then
+		reset_visual_materials(weapon)
+	end
+	applied_visual_models[weapon:id()] = nil
+	applied_secondary_motions[weapon:id()] = nil
+	local front = weapon:get_attachment(FRONT_ATTACHMENT)
+	if front then
+		weapon:remove_attachment(FRONT_ATTACHMENT)
+	end
+	local main = weapon:get_attachment(MAIN_ATTACHMENT)
+	if main then
+		weapon:remove_attachment(MAIN_ATTACHMENT)
+	end
+end
+
+function update_visuals(weapon)
+	if not (weapon and IsWeapon(weapon)) then return end
+	local api = external_api(weapon)
+	if api then return api.update_visuals(weapon) end
+	initialize_default_secondary_sight(weapon)
+	local standard = standard_entry(weapon)
+	local standard_external = false
+	if standard then
+		if not canted_sight_allowed(weapon, standard.section)
+			or weapon_has_blocks_irons_scope(weapon)
+			or (standard_irons_remove_with_main_sight(standard.section) and weapon_has_main_sight(weapon))
+		then
+			remove_standard_irons(weapon)
+			standard = nil
+		else
+			standard_external = external_standard_visuals(weapon, standard.section) == true
+		end
+	else
+		on_remove_standard_visuals(weapon)
+	end
+	adjust_weight(weapon)
+	local entry = irons_by_weapon[weapon:id()]
+	if not entry then
+		if standard and not standard_external then
+			entry = standard
+		else
+			remove_visuals(weapon)
+			update_builtin_irons(weapon)
+			update_scripted_irons_aim_bones(weapon)
+			sync_secondary_sight_aim(weapon)
+			return
+		end
+	end
+	if not canted_sight_allowed(weapon, entry.section) then
+		remove_irons(weapon)
+		return
+	end
+	if entry.kind == ATTACHMENT_IRONS and weapon_has_blocks_irons_scope(weapon) then
+		remove_irons(weapon)
+		return
+	end
+	if update_canted_rds_slot_for_scope(weapon, entry) == false then
+		notify("The scope takes every canted slot; the canted sight went back to the inventory.")
+		remove_irons(weapon)
+		return
+	end
+	force_hide_irons(weapon)
+
+	if external_visuals(weapon, entry.section) == true then
+		applied_visual_models[weapon:id()] = nil
+		if weapon:get_attachment(FRONT_ATTACHMENT) then weapon:remove_attachment(FRONT_ATTACHMENT) end
+		if weapon:get_attachment(MAIN_ATTACHMENT) then weapon:remove_attachment(MAIN_ATTACHMENT) end
+		-- Apply on/off state right away so a fresh child pair never shows both.
+		update_scripted_irons_aim_bones(weapon)
+		sync_secondary_sight_aim(weapon)
+		return
+	end
+
+	local visual_count = canted_visual_count(entry)
+	local model_index = canted_model_index_for_weapon(weapon, entry, visual_count)
+	local main_model = get_canted_visual(entry, "rear_iron_visual", model_index)
+	if not main_model then return end
+	local main = weapon:get_attachment(MAIN_ATTACHMENT)
+	local applied_models = applied_visual_models[weapon:id()]
+	if not applied_models then
+		applied_models = {}
+		applied_visual_models[weapon:id()] = applied_models
+	end
+	if not main then
+		main = weapon:add_attachment(MAIN_ATTACHMENT, main_model)
+		applied_models.main = main and main_model or nil
+		applied_secondary_motions[weapon:id()] = nil
+	end
+	if not main then return end
+
+	main:set_type(script_attachment_type.Hud)
+	if applied_models.main ~= main_model then
+		reset_visual_materials(weapon)
+		main:set_model(main_model, false)
+		applied_models.main = main_model
+		applied_secondary_motions[weapon:id()] = nil
+	end
+	apply_transform(main, transform_state(weapon, "main"))
+
+	local front_model = get_canted_visual(entry, "front_iron_visual", model_index)
+	if front_model then
+		local front = weapon:get_attachment(FRONT_ATTACHMENT)
+		if not front then
+			front = weapon:add_attachment(FRONT_ATTACHMENT, front_model)
+			applied_models.front = front and front_model or nil
+			applied_secondary_motions[weapon:id()] = nil
+		end
+		if front then
+			front:set_type(script_attachment_type.Hud)
+			if applied_models.front ~= front_model then
+				reset_visual_materials(weapon)
+				front:set_model(front_model, false)
+				applied_models.front = front_model
+				applied_secondary_motions[weapon:id()] = nil
+			end
+			apply_transform(front, transform_state(weapon, "front"))
+		end
+	elseif weapon:get_attachment(FRONT_ATTACHMENT) then
+		weapon:remove_attachment(FRONT_ATTACHMENT)
+		applied_models.front = nil
+	end
+
+	update_scripted_irons_aim_bones(weapon)
+	sync_secondary_sight_aim(weapon)
+end
+
+function precond_install(item, weapon)
+	weapon = resolve_weapon(weapon)
+	if not (item and weapon) then return end
+	local api = external_api(weapon)
+	if api then return api.precond_install(item, weapon) end
+	if not is_canted_irons(item) then return end
+	if not is_supported_weapon(weapon) then return end
+	if not canted_sight_allowed(weapon, item:section()) then return end
+	return game.translate_string("st_install_canted_irons")
+end
+
+local function precond_install_rds(item, weapon, slot)
+	weapon = resolve_weapon(weapon)
+	if not (item and weapon) then return end
+	local api = external_api(weapon)
+	if api then return api.precond_install_rds(item, weapon, slot) end
+	if not is_canted_rds(item) then return end
+	if not is_supported_weapon(weapon) then return end
+	if not canted_sight_allowed(weapon, item:section()) then return end
+	if not has_canted_rds_position(weapon, slot) then return end
+	if slot == 1 then return game.translate_string("st_install_canted_rds_pos1") end
+	if slot == 2 then return game.translate_string("st_install_canted_rds_pos2") end
+	if slot == 3 then return game.translate_string("st_install_canted_rds_pos3") end
+end
+
+function precond_install_rds_pos1(item, weapon) return precond_install_rds(item, weapon, 1) end
+function precond_install_rds_pos2(item, weapon) return precond_install_rds(item, weapon, 2) end
+function precond_install_rds_pos3(item, weapon) return precond_install_rds(item, weapon, 3) end
+
+local function can_install_any_canted_sight(item, weapon)
+	if precond_install(item, weapon) then return true end
+	for slot = 1, 3 do
+		if precond_install_rds(item, weapon, slot) then return true end
+	end
+	return false
+end
+
+function precond_remove(weapon)
+	local api = external_api(weapon)
+	if api then return api.precond_remove(weapon) end
+	local id = weapon and weapon:id() or 0
+	if irons_by_weapon[id] then
+		if IsWeapon(weapon) then return game.translate_string("st_remove_canted_sight") end
+		irons_by_weapon[id] = nil
+	end
+end
+
+function precond_remove_standard(weapon)
+	local api = external_api(weapon)
+	if api then return api.precond_remove_standard(weapon) end
+	return weapon and standard_irons_by_weapon[weapon:id()] and "Remove standard irons" or nil
+end
+
+local function precond_move_rds_slot(weapon, slot)
+	if not (weapon and IsWeapon(weapon)) then return end
+	if external_api(weapon) then return end
+	local entry = irons_by_weapon[weapon:id()]
+	if not (entry and entry.kind == ATTACHMENT_RDS) then return end
+	if entry.rds_slot == slot then return end
+	if not is_canted_rds_slot_open(weapon, slot) then return end
+	if slot == 1 then return game.translate_string("st_move_canted_rds_pos1") end
+	if slot == 2 then return game.translate_string("st_move_canted_rds_pos2") end
+	if slot == 3 then return game.translate_string("st_move_canted_rds_pos3") end
+end
+
+function precond_move_rds_pos1(weapon) return precond_move_rds_slot(weapon, 1) end
+function precond_move_rds_pos2(weapon) return precond_move_rds_slot(weapon, 2) end
+function precond_move_rds_pos3(weapon) return precond_move_rds_slot(weapon, 3) end
+
+local function move_rds_slot(weapon, slot)
+	if not (weapon and IsWeapon(weapon)) then return end
+	if external_api(weapon) then return end
+	local entry = irons_by_weapon[weapon:id()]
+	if not (entry and entry.kind == ATTACHMENT_RDS) then return end
+	if not is_canted_rds_slot_open(weapon, slot) then return end
+	entry.rds_slot = slot
+	update_visuals(weapon)
+	local snd = sound_object("interface\\inv_upgrade")
+	snd:play(db.actor)
+end
+
+function move_rds_pos1(weapon) move_rds_slot(weapon, 1) end
+function move_rds_pos2(weapon) move_rds_slot(weapon, 2) end
+function move_rds_pos3(weapon) move_rds_slot(weapon, 3) end
+
+-- swapping: install_entry replaces the sight, so it plays the sound and updates the visuals.
+function remove_entry(weapon, entries, swapping)
+	if not (weapon and entries) then return end
+	local id = weapon:id()
+	local entry = entries[id]
+	if not entry then return end
+	if entry.removed then return end
+	entry.removed = true
+	local created = alife_create_item(entry.section, db.actor, { cond = entry.cond })
+	if z_3dss_thermal_battery and z_3dss_thermal_battery.on_canted_removed then
+		z_3dss_thermal_battery.on_canted_removed(weapon, created, entry.section)
+	end
+	if z_3dss_gamma_camo_system and z_3dss_gamma_camo_system.on_canted_removed then
+		z_3dss_gamma_camo_system.on_canted_removed(weapon, created, entry.section)
+	end
+	entries[id] = nil
+	canted_irons_aim_state[weapon:id()] = nil
+	adjust_weight(weapon)
+	clear_canted_alt_aim(weapon)
+	if swapping then return end
+	update_visuals(weapon)
+	local snd = sound_object("interface\\inv_upgrade")
+	snd:play(db.actor)
+end
+
+function remove_irons(weapon)
+	local api = external_api(weapon)
+	if api then return api.remove_irons(weapon) end
+	remove_entry(weapon, irons_by_weapon)
+end
+
+function remove_standard_irons(weapon)
+	local api = external_api(weapon)
+	if api then return api.remove_standard_irons(weapon) end
+	remove_entry(weapon, standard_irons_by_weapon)
+end
+
+local function install_entry(item, weapon, kind, rds_slot)
+	local standard = is_standard_secondary_sight(item:section())
+	local target = standard and standard_irons_by_weapon or irons_by_weapon
+	remove_entry(weapon, target, true)
+	target[weapon:id()] = {
+		section = item:section(),
+		cond = item:condition(),
+		wpn_base = get_wpn_base(weapon),
+		kind = kind or ATTACHMENT_IRONS,
+		rds_slot = rds_slot,
+	}
+	if z_3dss_thermal_battery and z_3dss_thermal_battery.on_canted_installed then
+		z_3dss_thermal_battery.on_canted_installed(item, weapon)
+	end
+	if z_3dss_gamma_camo_system and z_3dss_gamma_camo_system.on_canted_installed then
+		z_3dss_gamma_camo_system.on_canted_installed(item, weapon)
+	end
+	alife_release(item)
+	local snd = sound_object("interface\\inv_upgrade")
+	snd:play(db.actor)
+	update_visuals(weapon)
+end
+
+function install_irons(item, weapon)
+	weapon = resolve_weapon(weapon)
+	local api = external_api(weapon)
+	if api then return api.install_irons(item, weapon) end
+	if not precond_install(item, weapon) then return end
+	local standard = is_standard_secondary_sight(item:section())
+	if (not standard and weapon_has_rds_scope(weapon)) or weapon_has_blocks_irons_scope(weapon)
+		or (standard and standard_irons_remove_with_main_sight(item:section()) and weapon_has_main_sight(weapon))
+	then
+		notify(game.translate_string("st_canted_sight_blocked_by_scope"))
+		return
+	end
+	install_entry(item, weapon, ATTACHMENT_IRONS, nil)
+end
+
+local function install_rds(item, weapon, slot)
+	weapon = resolve_weapon(weapon)
+	local api = external_api(weapon)
+	if api then return api.install_rds(item, weapon, slot) end
+	if not precond_install_rds(item, weapon, slot) then return end
+	if weapon_has_rds_scope(weapon) then
+		notify(game.translate_string("st_canted_sight_blocked_by_scope"))
+		return
+	end
+	install_entry(item, weapon, ATTACHMENT_RDS, slot)
+end
+
+function install_rds_pos1(item, weapon) install_rds(item, weapon, 1) end
+function install_rds_pos2(item, weapon) install_rds(item, weapon, 2) end
+function install_rds_pos3(item, weapon) install_rds(item, weapon, 3) end
+
+-- Gives old_id's canted and standard entries to the first actor weapon of new_sec that
+-- has none, and says whether any weapon of new_sec was found. The clone wrapper has
+-- usually moved them already. An entry another weapon holds (moved, or taken by an
+-- earlier match) stays put, so it never lands on a second gun of the same section.
+local function migrate_to_inventory_weapon(old_id, new_sec, entry, standard)
+	local function claimable(entries, wanted)
+		for id, held in pairs(entries) do
+			if held == wanted then return id == old_id end
+		end
+		return true
+	end
+	local found = false
+	db.actor:iterate_inventory(function(_, inv_item)
+		if inv_item:section() ~= new_sec then return end
+		found = true
+		local id = inv_item:id()
+		if entry and not irons_by_weapon[id] and claimable(irons_by_weapon, entry) then
+			migrate_entry(old_id, id, entry)
+		end
+		if standard and not standard_irons_by_weapon[id] and claimable(standard_irons_by_weapon, standard) then
+			migrate_standard_entry(old_id, id, standard)
+		end
+	end, db.actor)
+	return found
+end
+
+function on_item_drag_dropped(from, to, slot_from, slot_to)
+	-- The owning side module takes drops on its guns (OWC: owc_rail_sights).
+	if external_api(from) or external_api(to) then return end
+	if slot_from ~= EDDListType.iActorBag then return end
+	if not (slot_to == EDDListType.iActorBag or slot_to == EDDListType.iActorSlot) then return end
+	if from and is_canted_irons(from) and to and is_supported_weapon(to) then
+		install_irons(from, to)
+	elseif from and is_supported_weapon(from) and to and is_canted_irons(to) then
+		install_irons(to, from)
+	elseif from and is_canted_rds(from) and to and is_supported_weapon(to) then
+		for slot = 1, 3 do
+			if precond_install_rds(from, to, slot) then install_rds(from, to, slot); return end
+		end
+	elseif from and is_supported_weapon(from) and to and is_canted_rds(to) then
+		for slot = 1, 3 do
+			if precond_install_rds(to, from, slot) then install_rds(to, from, slot); return end
+		end
+	end
+	-- A scope dropped on a weapon: ui_inventory sends this callback only when it did not
+	-- attach it, and item_weapon then attaches a section scope through attach_scope
+	-- (wrapped in install_item_weapon_patches, which moves or removes the sights). Nothing to do here.
+end
+
+function save_state(mdata)
+	mdata.scripted_canted_irons = irons_by_weapon
+	mdata.scripted_standard_irons = standard_irons_by_weapon
+	mdata.scripted_canted_irons_defaults = default_secondary_initialized
+end
+
+function load_state(mdata)
+	irons_by_weapon = mdata.scripted_canted_irons or {}
+	standard_irons_by_weapon = mdata.scripted_standard_irons or {}
+	for id, entry in pairs(irons_by_weapon) do
+		if entry.kind == "irons" then entry.kind = ATTACHMENT_IRONS end
+		if is_standard_secondary_sight(entry.section) then
+			standard_irons_by_weapon[id] = entry
+			irons_by_weapon[id] = nil
+		end
+	end
+	default_secondary_initialized = mdata.scripted_canted_irons_defaults or {}
+	applied_visual_models = {}
+	applied_secondary_motions = {}
+	blanked_reflex_reticles = {}
+end
+
+function server_entity_on_unregister(se_obj)
+	if not se_obj then return end
+	local tracked = irons_by_weapon[se_obj.id]
+		or standard_irons_by_weapon[se_obj.id]
+		or default_secondary_initialized[se_obj.id]
+		or applied_visual_models[se_obj.id]
+		or blanked_reflex_reticles[se_obj.id]
+		or canted_irons_aim_state[se_obj.id] ~= nil
+		or runtime_hud_adjust_weapon_id == se_obj.id
+	if not tracked then return end
+	local weapon = level.object_by_id(se_obj.id)
+	if weapon then
+		clear_canted_alt_aim(weapon)
+	else
+		blanked_reflex_reticles[se_obj.id] = nil
+		if runtime_hud_adjust_weapon_id == se_obj.id then
+			release_runtime_hud_adjust()
+		end
+	end
+	blanked_reflex_reticles[se_obj.id] = nil
+	applied_visual_models[se_obj.id] = nil
+	applied_secondary_motions[se_obj.id] = nil
+	irons_by_weapon[se_obj.id] = nil
+	standard_irons_by_weapon[se_obj.id] = nil
+	default_secondary_initialized[se_obj.id] = nil
+	canted_irons_aim_state[se_obj.id] = nil
+end
+
+migrate_entry = function(old_id, new_id, entry)
+	if not (old_id and new_id and entry) then return end
+	if entry.removed then return end
+	local current = irons_by_weapon[old_id]
+	if current and current ~= entry then return end
+	irons_by_weapon[new_id] = entry
+	irons_by_weapon[old_id] = nil
+	default_secondary_initialized[new_id] = default_secondary_initialized[old_id] or default_secondary_initialized[new_id]
+	default_secondary_initialized[old_id] = nil
+	applied_visual_models[old_id] = nil
+	applied_visual_models[new_id] = nil
+	applied_secondary_motions[old_id] = nil
+	applied_secondary_motions[new_id] = nil
+	CreateTimeEvent("scripted_canted_irons", "migrate_" .. tostring(old_id), 0, function()
+		local old_weapon = level.object_by_id(old_id)
+		local new_weapon = level.object_by_id(new_id)
+		if old_weapon then
+			clear_canted_alt_aim(old_weapon)
+		else
+			blanked_reflex_reticles[old_id] = nil
+		end
+		blanked_reflex_reticles[old_id] = nil
+		adjust_weight(old_weapon)
+		update_visuals(new_weapon)
+		return true
+	end)
+end
+
+function migrate_standard_entry(old_id, new_id, entry)
+	if not (old_id and new_id and entry) or entry.removed then return end
+	local current = standard_irons_by_weapon[old_id]
+	if current and current ~= entry then return end
+	standard_irons_by_weapon[new_id] = entry
+	standard_irons_by_weapon[old_id] = nil
+	default_secondary_initialized[new_id] = default_secondary_initialized[old_id] or default_secondary_initialized[new_id]
+	default_secondary_initialized[old_id] = nil
+	CreateTimeEvent("scripted_canted_irons", "migrate_standard_" .. tostring(old_id), 0, function()
+		update_visuals(level.object_by_id(new_id))
+		return true
+	end)
+end
+
+local function install_clone_patches()
+	if clone_patch_installed then return end
+	local original_clone_weapon = _G.alife_clone_weapon
+	if original_clone_weapon then
+		_G.alife_clone_weapon = function(se_obj, section, parent_id, ...)
+			local old_id = se_obj and se_obj.id
+			local entry = old_id and irons_by_weapon[old_id]
+			local standard = old_id and standard_irons_by_weapon[old_id]
+			local default_initialized = old_id and default_secondary_initialized[old_id]
+			local new_sec = section or (se_obj and se_obj:section_name())
+			local new_weapon = original_clone_weapon(se_obj, section, parent_id, ...)
+			if entry and new_weapon and entry.wpn_base == base_section(new_sec) then
+				migrate_entry(old_id, new_weapon.id, entry)
+			end
+			if standard and new_weapon and standard.wpn_base == base_section(new_sec) then
+				migrate_standard_entry(old_id, new_weapon.id, standard)
+			elseif default_initialized and new_weapon and not entry then
+				default_secondary_initialized[new_weapon.id] = true
+				default_secondary_initialized[old_id] = nil
+			end
+			return new_weapon
+		end
+		clone_patch_installed = true
+	end
+end
+
+local function install_item_weapon_patches()
+	if item_weapon_patch_installed or not item_weapon then return end
+	local original_attach_scope = item_weapon.attach_scope
+	if original_attach_scope then
+		item_weapon.attach_scope = function(item, weapon)
+			local scope_has_rds = item and section_has_rds(item:section())
+			local scope_blocks_irons = item and section_blocks_irons(item:section())
+			local old_id = weapon and weapon:id()
+			local current_entry = old_id and irons_by_weapon[old_id]
+			local current_standard = old_id and standard_irons_by_weapon[old_id]
+			local displace_standard = current_standard and standard_irons_remove_with_main_sight(current_standard.section)
+			local blocked_canted = scope_has_rds or (scope_blocks_irons and current_entry and current_entry.kind == ATTACHMENT_IRONS)
+			local entry = not blocked_canted and current_entry or nil
+			local standard = not scope_blocks_irons and not displace_standard and current_standard or nil
+			local new_sec = (entry or standard) and ((get_wpn_base(weapon) or weapon:section()) .. "_" .. item:section())
+			if blocked_canted and current_entry then remove_entry(weapon, irons_by_weapon) end
+			if (scope_blocks_irons or displace_standard) and current_standard then remove_entry(weapon, standard_irons_by_weapon) end
+			original_attach_scope(item, weapon)
+			if (entry or standard) and new_sec then
+				CreateTimeEvent("scripted_canted_irons", "attach_scope_" .. old_id, 0, function()
+					migrate_to_inventory_weapon(old_id, new_sec, entry, standard)
+					return true
+				end)
+			end
+		end
+	end
+
+	local original_detach_scope = item_weapon.detach_scope
+	if original_detach_scope then
+		item_weapon.detach_scope = function(weapon)
+			local old_id = weapon and weapon:id()
+			local entry = old_id and irons_by_weapon[old_id]
+			local standard = old_id and standard_irons_by_weapon[old_id]
+			local base_sec = (entry or standard) and get_wpn_base(weapon)
+			original_detach_scope(weapon)
+			if (entry or standard) and base_sec then
+				CreateTimeEvent("scripted_canted_irons", "detach_scope_" .. old_id, 0, function()
+					migrate_to_inventory_weapon(old_id, base_sec, entry, standard)
+					return true
+				end)
+			end
+		end
+	end
+	item_weapon_patch_installed = true
+end
+
+local function install_addon_hooks()
+	if addon_hook_installed or not utils_item then return end
+
+	original_attach_addon = utils_item.attach_addon
+	original_detach_addon = utils_item.detach_addon
+
+	if original_attach_addon then
+		utils_item.attach_addon = function(wpn, addon, typ, ignore)
+			local result = original_attach_addon(wpn, addon, typ, ignore)
+			if typ == "scope" then
+				local addon_section = type(addon) == "string" and addon or (addon and addon.section and addon:section())
+				local entry = wpn and irons_by_weapon[wpn:id()]
+				local standard = wpn and standard_irons_by_weapon[wpn:id()]
+				local displace_standard = standard and standard_irons_remove_with_main_sight(standard.section)
+				if section_has_rds(addon_section)
+					or weapon_has_rds_scope(wpn)
+					or (entry and entry.kind == ATTACHMENT_IRONS and (section_blocks_irons(addon_section) or weapon_has_blocks_irons_scope(wpn)))
+				then
+					if entry then remove_entry(wpn, irons_by_weapon) end
+				end
+				if standard and (displace_standard or section_blocks_irons(addon_section) or weapon_has_blocks_irons_scope(wpn)) then
+					remove_entry(wpn, standard_irons_by_weapon)
+				end
+				update_visuals(wpn)
+			end
+			return result
+		end
+	end
+
+	if original_detach_addon then
+		utils_item.detach_addon = function(wpn, addon, typ, ignore)
+			local result = original_detach_addon(wpn, addon, typ, ignore)
+			if typ == "scope" then
+				update_visuals(wpn)
+			end
+			return result
+		end
+	end
+
+	addon_hook_installed = true
+end
+
+local function refresh_animation_visual_state(weapon)
+	if not (weapon and IsWeapon(weapon)) then return end
+	if external_api(weapon) then return end
+	local standard = standard_entry(weapon)
+	if standard then external_standard_visuals(weapon, standard.section) end
+	local entry = irons_by_weapon[weapon:id()]
+	if not entry then
+		update_builtin_irons(weapon)
+		update_scripted_irons_aim_bones(weapon)
+		return
+	end
+
+	-- HUD model rebuilds can preserve the attachment object while resetting
+	-- its parent transform. Reassert transforms without rebuilding visuals.
+	local main = weapon:get_attachment(MAIN_ATTACHMENT)
+	if not main then
+		update_visuals(weapon)
+		return
+	end
+	apply_transform(main, transform_state(weapon, "main"))
+	local front = weapon:get_attachment(FRONT_ATTACHMENT)
+	if front then
+		apply_transform(front, transform_state(weapon, "front"))
+	end
+	force_hide_irons(weapon)
+	update_scripted_irons_aim_bones(weapon)
+end
+
+local function actor_on_hud_animation_play(_, weapon)
+	refresh_animation_visual_state(weapon)
+end
+
+local function actor_item_to_slot(obj)
+	update_visuals(obj)
+end
+
+local function actor_on_changed_slot(new_slot, new_obj, prev_slot, prev_obj)
+	-- CInventory emits this callback for NPCs too, often with prev_obj=nil.
+	-- Only release our global override when the actor actually leaves its weapon.
+	local active = active_weapon()
+	if runtime_hud_adjust_weapon_id then
+		if active and active:id() == runtime_hud_adjust_weapon_id then return end
+		release_runtime_hud_adjust()
+	end
+	if not (active and new_obj and active:id() == new_obj:id()) then return end
+	update_visuals(active)
+	if irons_by_weapon[active:id()] and secondary_sight_owns_alt(active) and is_canted_alt_aim_active(active) then
+		blank_regular_reflex_reticles(active)
+	end
+end
+
+local function actor_on_weapon_zoom_type_changed(weapon, previous, current)
+	if not is_active_actor_weapon(weapon) then return end
+	update_scripted_irons_aim_bones(weapon)
+	sync_secondary_sight_aim(weapon)
+	if weapon and irons_by_weapon[weapon:id()] and secondary_sight_owns_alt(weapon) and is_canted_alt_aim_active(weapon) then
+		blank_regular_reflex_reticles(weapon)
+	end
+end
+
+local function actor_on_weapon_zoom_in(weapon)
+	if not is_active_actor_weapon(weapon) then return end
+	update_scripted_irons_aim_bones(weapon)
+	sync_secondary_sight_aim(weapon)
+	if weapon and irons_by_weapon[weapon:id()] and secondary_sight_owns_alt(weapon) and is_canted_alt_aim_active(weapon) then
+		blank_regular_reflex_reticles(weapon)
+	end
+end
+
+local function actor_on_weapon_zoom_out(weapon)
+	if not is_active_actor_weapon(weapon) then return end
+	update_scripted_irons_aim_bones(weapon)
+	sync_secondary_sight_aim(weapon)
+end
+
+local function actor_on_weapon_tilt_start(weapon)
+	weapon = weapon or active_weapon()
+	if not (weapon and IsWeapon(weapon)) then return end
+	if external_api(weapon) then return end
+	if not irons_by_weapon[weapon:id()] then return end
+	if not secondary_sight_owns_alt(weapon) then return end
+
+	sync_secondary_sight_aim(weapon)
+end
+
+local function actor_on_weapon_tilt_end(weapon)
+	weapon = weapon or active_weapon()
+	if not (weapon and IsWeapon(weapon)) then return end
+	if external_api(weapon) then return end
+	if not irons_by_weapon[weapon:id()] then return end
+	if not secondary_sight_owns_alt(weapon) then return end
+	if not is_canted_alt_aim_active(weapon) then return end
+
+	apply_canted_alt_aim(weapon)
+	blank_regular_reflex_reticles(weapon)
+end
+
+local function install_cover_tilt_compat()
+	if cover_tilt_callback_installed then return true end
+	if not (weapon_cover_tilt and type(weapon_cover_tilt.add_callback) == "function") then return false end
+
+	weapon_cover_tilt.add_callback("actor_on_weapon_tilt_start", actor_on_weapon_tilt_start)
+	weapon_cover_tilt.add_callback("actor_on_weapon_tilt_end", actor_on_weapon_tilt_end)
+	cover_tilt_callback_installed = true
+	return true
+end
+
+function get_compatible_sections(weapon)
+	if not (weapon and IsWeapon(weapon)) then return {} end
+	local api = external_api(weapon)
+	if api then return api.get_compatible_sections(weapon) end
+	if not is_supported_weapon(weapon) then return {} end
+	-- Built per call: what fits depends on this weapon's scope and sights, not only its section.
+	local list = {}
+	for _, item_sec in ipairs(get_allowed_canted_sight_sections(weapon)) do
+		local fake = { section = function() return item_sec end }
+		if can_install_any_canted_sight(fake, weapon) then
+			list[#list + 1] = item_sec
+		end
+	end
+	return list
+end
+function ActorMenu_on_item_focus_receive(obj)
+	if not (obj and IsWeapon(obj)) then return end
+	if not is_supported_weapon(obj) then return end
+	local inventory = GetActorMenu()
+	if not (inventory and inventory:IsShown()) then return end
+	for _, item_sec in ipairs(get_compatible_sections(obj)) do
+		inventory:highlight_section_in_slot(item_sec, EDDListType.iActorBag)
+		inventory:highlight_section_in_slot(item_sec, EDDListType.iPartnerTradeBag)
+		inventory:highlight_section_in_slot(item_sec, EDDListType.iDeadBodyBag)
+		inventory:highlight_section_in_slot(item_sec, EDDListType.iActorTrade)
+		inventory:highlight_section_in_slot(item_sec, EDDListType.iPartnerTrade)
+	end
+end
+
+function has_irons_installed(weapon)
+	return any_entry(weapon) ~= nil
+end
+
+function supports_standard_sights(weapon)
+	if not (weapon and IsWeapon(weapon)) then return false end
+	for _, section in ipairs(get_allowed_canted_sight_sections(weapon)) do
+		if is_standard_secondary_sight(section) then return true end
+	end
+	return false
+end
+
+function get_installed_section(weapon)
+	local entry = canted_entry(weapon)
+	return entry and entry.section or nil
+end
+
+function get_installed_standard_section(weapon)
+	local entry = standard_entry(weapon)
+	return entry and entry.section or nil
+end
+
+function get_installed_any_section(weapon)
+	local entry = any_entry(weapon)
+	return entry and entry.section or nil
+end
+
+function get_installed_position(weapon)
+	local entry = canted_entry(weapon)
+	return entry and entry.rds_slot or nil
+end
+
+-- Read-only for UIs: true when the attached scope stops any canted sight from
+-- being installed (the same has_rds check the install actions refuse with).
+function is_blocked_by_scope(weapon)
+	local api = external_api(weapon)
+	if api then return api.is_blocked_by_scope(weapon) end
+	return is_supported_weapon(weapon) and weapon_has_rds_scope(weapon) or false
+end
+
+-- Read-only for UIs: true when the attached scope would refuse this canted
+-- sight (the same checks install_irons and install_rds refuse with).
+function is_install_blocked(item, weapon)
+	weapon = resolve_weapon(weapon)
+	if not (item and weapon) then return false end
+	local api = external_api(weapon)
+	if api then return api.is_install_blocked(item, weapon) end
+	if weapon_has_rds_scope(weapon) and not is_standard_secondary_sight(item:section()) then return true end
+	-- Standard irons with remove_with_main_sight can't go on while a main sight is
+	-- on (the grid marks them unusable; install_irons refuses them).
+	if standard_irons_remove_with_main_sight(item:section()) and weapon_has_main_sight(weapon) then return true end
+	return not is_canted_rds(item) and weapon_has_blocks_irons_scope(weapon) or false
+end
+
+function get_active_s3ds_section(weapon)
+	if not (weapon and IsWeapon(weapon)) then return nil end
+	local entry = canted_entry(weapon)
+	if not entry then return nil end
+	if not secondary_sight_owns_alt(weapon) then return nil end
+	if not is_canted_alt_aim_active(weapon) then return nil end
+	return entry.section
+end
+
+function on_game_start()
+	rebuild_rds_scope_sections()
+	if ini_sys:section_exist("scripted_canted_irons_list") and utils_data and utils_data.collect_sections then
+		for sec in pairs(utils_data.collect_sections(ini_sys, { "scripted_canted_irons_list" })) do
+			known_irons[sec] = true
+		end
+	end
+	install_clone_patches()
+	install_item_weapon_patches()
+	install_addon_hooks()
+	install_standard_hud_editor_compat()
+	install_cover_tilt_compat()
+	if custom_functor_autoinject then
+		custom_functor_autoinject.add_functor("add_canted_irons", precond_remove, precond_remove, nil, remove_irons, true)
+		custom_functor_autoinject.add_functor("move_canted_rds_pos1", precond_move_rds_pos1, precond_move_rds_pos1, nil, move_rds_pos1, true)
+		custom_functor_autoinject.add_functor("move_canted_rds_pos2", precond_move_rds_pos2, precond_move_rds_pos2, nil, move_rds_pos2, true)
+		custom_functor_autoinject.add_functor("move_canted_rds_pos3", precond_move_rds_pos3, precond_move_rds_pos3, nil, move_rds_pos3, true)
+	end
+	RegisterScriptCallback("ActorMenu_on_item_drag_drop", on_item_drag_dropped)
+	RegisterScriptCallback("save_state", save_state)
+	RegisterScriptCallback("load_state", load_state)
+	RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
+	RegisterScriptCallback("actor_on_first_update", function()
+		install_standard_hud_editor_compat()
+		install_cover_tilt_compat()
+		update_visuals(active_weapon())
+	end)
+	RegisterScriptCallback("actor_item_to_slot", actor_item_to_slot)
+	RegisterScriptCallback("actor_on_changed_slot", actor_on_changed_slot)
+	RegisterScriptCallback("actor_on_weapon_zoom_type_changed", actor_on_weapon_zoom_type_changed)
+	RegisterScriptCallback("actor_on_weapon_zoom_in", actor_on_weapon_zoom_in)
+	RegisterScriptCallback("actor_on_weapon_zoom_out", actor_on_weapon_zoom_out)
+	RegisterScriptCallback("ActorMenu_on_item_focus_receive", ActorMenu_on_item_focus_receive)
+	if animation_common then
+		animation_common.add_anim_mutator(actor_on_hud_animation_play, 1200)
+	else
+		RegisterScriptCallback("actor_on_hud_animation_play", actor_on_hud_animation_play)
+	end
+end

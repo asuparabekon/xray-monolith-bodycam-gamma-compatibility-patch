@@ -1,6 +1,6 @@
 -- PIP_COMPAT_PATCH models_scope_reticle_precise 20260713
 function normal(shader, t_base, t_second, t_detail)
-	shader:begin("models_scope_reticle", "models_scope_reticle_precise")
+	shader:begin("models_scope_reticle", "models_scope_reticle") -- the precise pixel shader was a byte copy apart from comments
 	: fog(true)
 	: zb(true, false)
 	: blend(true, blend.srcalpha, blend.invsrcalpha)

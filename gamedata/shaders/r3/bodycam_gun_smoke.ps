@@ -1,0 +1,69 @@
+#include "common.h"
+#include "scope_reference_particle_transfer.h"
+
+Texture3D<float> s_gun_smoke_density;
+
+float3 tileOrigin(float variant, float frame)
+{
+    return float3(variant, fmod(frame, 2), floor(frame * 0.5)) * float3(0.25, 0.5, 0.25);
+}
+
+float4 main(float2 uv : TEXCOORD0, float3 world : TEXCOORD1, float3 diffuse : TEXCOORD2,
+            float3 sun : TEXCOORD3, float4 color : COLOR0, float fog : FOG,
+            float4 position : SV_Position) : SV_Target
+{
+    // X-Ray chooses one UV frame at birth. It selects a density sequence and a
+    // yaw that stay with the particle when another shot fires or the camera turns.
+    float u = uv.x * 16;
+    float seed = min(floor(u), 15);
+    float2 xy = float2(2 * (u - seed) - 1, 1 - 2 * uv.y);
+    float radius = length(ddx(world)) / max(2 * length(ddx(float2(u, uv.y))), 1.e-5);
+    float3 offset = mul(float3(xy, 0), (float3x3)m_V);
+    float3 ray = normalize(world - eye_position);
+    float mid = -dot(offset, ray);
+    float chord2 = 1 - dot(offset, offset) + mid * mid;
+    clip(chord2);
+    float chord = sqrt(chord2);
+    float entry = mid - chord;
+    float exitPoint = mid + chord;
+
+    // The Reference pass owns another depth target. Its hardware depth test
+    // remains valid there, while the main pass can shorten the ray at geometry.
+    if (scope_reference_particle_transfer.x < 0.5) {
+        float sceneZ = gbuffer_load_data(position.xy * screen_res.zw, position.xy).P.z;
+        float viewZ = mul(m_V, float4(world, 1)).z;
+        if (sceneZ > 0.001)
+            exitPoint = min(exitPoint, (sceneZ - viewZ) / max(radius * dot(ray, m_V[2].xyz), 1.e-5));
+    }
+    float ds = (exitPoint - entry) / 12;
+    clip(ds - 1.e-5);
+
+    float angle = floor(seed * 0.25) * 1.57079633;
+    float sn, cs;
+    sincos(angle, sn, cs);
+    float3x3 yaw = float3x3(cs, 0, sn, 0, 1, 0, -sn, 0, cs);
+    float3 p = mul(yaw, offset + (entry + 0.5 * ds) * ray);
+    float3 step = mul(yaw, ray) * ds;
+    float age = saturate(1 - color.g);
+    float frame = age * 7;
+    float variant = fmod(seed, 4);
+    float3 a = tileOrigin(variant, floor(frame));
+    float3 b = tileOrigin(variant, min(floor(frame) + 1, 7));
+    float tau = 0;
+    float litMass = 0;
+    const float3 tile = float3(0.25, 0.5, 0.25);
+    float3 sunStep = mul(yaw, -L_sun_dir_w) * 0.19;
+    [unroll] for (int i = 0; i < 12; ++i) {
+        float3 coord = (saturate(p * 0.5 + 0.5) * 39 + 0.5) / 40;
+        float density = lerp(s_gun_smoke_density.SampleLevel(smp_linear, a + coord * tile, 0),
+                             s_gun_smoke_density.SampleLevel(smp_linear, b + coord * tile, 0), frac(frame));
+        float3 litCoord = (saturate((p + sunStep) * 0.5 + 0.5) * 39 + 0.5) / 40;
+        float blocker = s_gun_smoke_density.SampleLevel(smp_linear, a + litCoord * tile, 0);
+        litMass += density * (1 - 0.48 * blocker * color.a);
+        tau += density;
+        p += step;
+    }
+    float opacity = 1 - exp(-3.2 * ds * color.a * tau);
+    float3 scattered = diffuse + sun * (litMass / max(tau, 1.e-5));
+    return scope_reference_particle(float4(0.82 * scattered, opacity * fog * fog));
+}

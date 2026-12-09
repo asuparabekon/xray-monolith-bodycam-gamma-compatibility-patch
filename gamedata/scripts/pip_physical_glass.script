@@ -1,0 +1,171 @@
+-- Keeps the scope glass bone visible when the 3DSS lens hider asks to hide it,
+-- and passes the request to the engine as a glass mask instead.
+local upstream_set
+local hider
+
+-- 3DSS reads its lens_hide_* keys or the lewd_lens_hide_* ones many GAMMA weapon configs (MAS) still use.
+local function hide_key(section, key)
+    return ini_sys:r_string_ex(section, key) ~= nil and key or "lewd_" .. key
+end
+
+local owned_id, owned_bone
+local last_id, last_bone, last_enabled, last_hide
+
+local function active_item()
+    return db.actor and db.actor:active_item()
+end
+
+local function enabled()
+    local console = get_console()
+    return console:get_bool("g_svp_scope_effects")
+        and console:get_integer("r__svpscope") > 0
+        and console:get_integer("r__scope_glass") > 0
+        and not console:get_bool("r__heatvision")
+end
+
+-- The configured bone per section; false when the section hides no lens.
+local configured_bones = {}
+
+local function configured_bone(section)
+    local bone = configured_bones[section]
+    if bone == nil then
+        bone = ini_sys:r_bool_ex(section, hide_key(section, "lens_hide_enabled"), false)
+            and ini_sys:r_string_ex(section, hide_key(section, "lens_hide_bone")) or false
+        configured_bones[section] = bone
+    end
+    return bone
+end
+
+local function glass_bone(obj)
+    if not obj or not hider then
+        return nil
+    end
+    -- Use the installed weapon configuration, including inherited scope data.
+    local bone = configured_bone(obj:section())
+    return bone and obj:is_physical_scope_glass_bone(bone) and bone or nil
+end
+
+local function upstream_hidden(obj, bone)
+    if not axr_main.weapon_is_zoomed then
+        return false
+    end
+    local _, configured, should_hide = hider.get_information(obj:id())
+    return configured == bone and should_hide == true
+end
+
+local function keep_visible(obj, bone)
+    local active = active_item()
+    return active and active:id() == obj:id() and glass_bone(obj) == bone and enabled()
+end
+
+local function release_previous(id, bone)
+    if owned_id and (owned_id ~= id or owned_bone ~= bone) then
+        local previous = level.object_by_id(owned_id)
+        if previous then
+            previous:set_physical_scope_glass_mask(owned_bone, false)
+            upstream_set(previous, owned_bone, true)
+        end
+        owned_id, owned_bone = nil, nil
+    end
+end
+
+-- 3DSS hides a flipped-in magnifier's lens at ADS so stock 3DSS sees through it; the glass draws there instead.
+local MAGNIFIER_BONE = "mag_lens"
+local upstream_sync
+local magnifier_id, magnifier_enabled
+
+local function set_hud_bone(obj, bone, visible)
+    obj:set_bone_visible(bone, visible, true, true)
+    obj:set_bone_visible(bone, visible, true, false)
+end
+
+local function own_magnifier(obj)
+    local active = active_item()
+    return active and active:id() == obj:id() and obj:is_physical_scope_glass_bone(MAGNIFIER_BONE) and enabled()
+end
+
+-- Runs right after 3DSS applied its rule, so the bone's visibility is still the upstream request.
+local function keep_magnifier(obj)
+    if not (obj and obj:is_physical_scope_glass_bone(MAGNIFIER_BONE)) then
+        return
+    end
+    if own_magnifier(obj) then
+        local hide = not obj:bone_visible(MAGNIFIER_BONE, true)
+        obj:set_physical_scope_glass_mask(MAGNIFIER_BONE, hide)
+        if hide then
+            set_hud_bone(obj, MAGNIFIER_BONE, true)
+        end
+        magnifier_id = obj:id()
+    elseif magnifier_id == obj:id() then
+        obj:set_physical_scope_glass_mask(MAGNIFIER_BONE, false)
+        magnifier_id = nil
+    end
+end
+
+function actor_on_update()
+    if not upstream_set then
+        return
+    end
+    local active = active_item()
+    if upstream_sync and active then
+        -- A feature or thermal change while ADS is held brings no 3DSS callback; ask 3DSS to apply its rule again.
+        local on = enabled()
+        if on ~= magnifier_enabled and active:is_physical_scope_glass_bone(MAGNIFIER_BONE) then
+            hider.sync_magnifier_lenses(active)
+        end
+        magnifier_enabled = on
+    end
+    local obj = active_item()
+    local bone = glass_bone(obj)
+    local id = bone and obj:id() or nil
+    release_previous(id, bone)
+    if not bone then
+        last_id, last_bone, last_enabled, last_hide = nil, nil, nil, nil
+        return
+    end
+    local on = enabled()
+    local hide = upstream_hidden(obj, bone)
+    if on then
+        if last_id ~= id or last_bone ~= bone or last_enabled ~= on or last_hide ~= hide then
+            obj:set_physical_scope_glass_mask(bone, hide)
+            upstream_set(obj, bone, true)
+        end
+        owned_id, owned_bone = id, bone
+    elseif owned_id == id then
+        -- Reconcile a feature/thermal change even while ADS is held: there may
+        -- be no new zoom callback for the upstream lens hider to consume.
+        obj:set_physical_scope_glass_mask(bone, false)
+        upstream_set(obj, bone, not hide)
+        owned_id, owned_bone = nil, nil
+    end
+    last_id, last_bone, last_enabled, last_hide = id, bone, on, hide
+end
+
+function on_game_start()
+    hider = z_3dss_lens_hider
+    if upstream_set or not hider or not hider.set_bone_visibility then
+        return
+    end
+    upstream_set = hider.set_bone_visibility
+    hider.set_bone_visibility = function(obj, bone, visibility)
+        if keep_visible(obj, bone) then
+            release_previous(obj:id(), bone)
+            owned_id, owned_bone = obj:id(), bone
+            obj:set_physical_scope_glass_mask(bone, not visibility)
+            return upstream_set(obj, bone, true)
+        end
+        if owned_id == obj:id() and owned_bone == bone then
+            obj:set_physical_scope_glass_mask(bone, false)
+        end
+        return upstream_set(obj, bone, visibility)
+    end
+    upstream_sync = hider.sync_magnifier_lenses
+    if upstream_sync then
+        hider.sync_magnifier_lenses = function(obj, ...)
+            local result = upstream_sync(obj, ...)
+            keep_magnifier(obj)
+            return result
+        end
+    end
+    RegisterScriptCallback("actor_on_update", actor_on_update)
+end

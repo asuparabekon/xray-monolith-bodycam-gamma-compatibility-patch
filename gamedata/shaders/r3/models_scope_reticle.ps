@@ -1,4 +1,4 @@
-// PIP_COMPAT_PATCH models_scope_reticle 20260715 monolith inline pip
+// PIP_COMPAT_PATCH models_scope_reticle 20261203 3dss503 monolith inline pip
 /*
 	=====================================================================
 	Addon      : Shader 3D Scopes
@@ -9,27 +9,26 @@
 	=====================================================================
 */
 
-// The only difference between models_scope_reticle.ps and models_scope_reticle_precise is SCOPE_PRECISION_MODE value
-
+// Also the pixel shader of models_scope_reticle_precise.s.
 // PiP: view-coupled reticle terms zeroed under true PiP (w < -1.5) so legacy reticle meshes sit rigid
-
-#define SCOPE_PRECISION_MODE 1
 
 #include "common.h"
 #include "nv_utils.h"
 #include "thermal_utils.h"
+#include "s3ds_exposure.h"
 #include "mark_adjust.h"
 
 uniform float4 shader_scope_params;
 #include "svp_hooks_shadow.h"
-#include "reticle_atlas.h"
+#include "reticle_scope_view.h"
+#include "reticle_bitmap_sample.h"
+#include "scope_scene_warp.h"
+#include "scope_lens_chart.h"
 Texture2D s_reticle_image_emission; // engine: the reticle glow targets as the frame was when the lenses copied it
 Texture2D s_reticle_image_glow;
 
 #define REFLECTIONS_FACTOR 0.3
 #define SPECULAR_FACTOR 2.0
-
-#define PI 3.1415926
 
 #define RT_NONE 0
 #define RT_LED 1
@@ -66,7 +65,7 @@ uniform float4 svp_control; // engine intent, x/y/z = strip parallax shadow/chro
 #endif
 #ifndef SVP_OPTICS_DECLARED
 #define SVP_OPTICS_DECLARED
-uniform float4 svp_optics; // x = 2*ocular_radius/eye_distance, y = true-scale parallax, z = front-lens veil depth, w = eyepiece-fit ratio
+uniform float4 svp_optics; // x = 2*ocular_radius/eye_distance, y = true-scale parallax, z = sine-exact reticle slope, w = eyepiece-fit ratio
 #endif
 #define ST_FUSION_OUTLINE 5
 
@@ -83,6 +82,14 @@ TextureCube s_reflection;
 float4 m_hud_params;
 float4 m_hud_fov_params;
 float4 ogse_c_screen;
+uniform float4 bus_s3ds_optics;
+uniform float4 bus_s3ds_lens;
+uniform float4 bus_s3ds_thermal;
+uniform float4 bus_s3ds_image;
+uniform float4 bus_s3ds_fade;
+uniform float4 bus_s3ds_lenscolor;
+uniform float4 bus_s3ds_nvg;
+uniform float4 bus_s3ds_mark;
 uniform float4 s3ds_param_1;
 uniform float4 s3ds_param_2;
 uniform float4 s3ds_param_3;
@@ -90,9 +97,14 @@ uniform float4 s3ds_param_4;
 uniform float4 markswitch_color;
 uniform float4 shader_param_8;
 
+#include "s3ds_bus_select.h"
+
 float thermal_battery_charge()
 {
-	// Lua preserves the legacy 1.25 lens value and packs -1..1 charge beside it.
+	// Zero on the lane means no battery data, which decodes to -1
+	if (S3DS_BUS)
+		return bus_s3ds_thermal.x > 0.5 ? clamp(bus_s3ds_thermal.x - 2.0, -1.0, 1.0) : -1.0;
+	// The console value packs the -1..1 charge beside the 1.25 lens brightness
 	return clamp((s3ds_param_2.y - 1.251) * 1000.0, -1.0, 1.0);
 }
 
@@ -122,22 +134,6 @@ struct vf
 	float3 v_N : NORMAL1;
 };
 
-float3x3 cotangent_frame(float3 N, float3 P, float2 uv)
-{
-    float3 dp1 = ddx(P);
-    float3 dp2 = ddy(P);
-    float2 duv1 = ddx(uv);
-    float2 duv2 = ddy(uv);
-
-    float3 dp2perp = cross(dp2, N);
-    float3 dp1perp = cross(N, dp1);
-    float3 T = dp2perp * duv1.x + dp1perp * duv2.x;
-    float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
-
-    float invmax = rsqrt(max(dot(T, T), dot(B, B)));
-    return float3x3(T * invmax, B * invmax, N);
-}
-
 float4 sample_shadow(float2 tc, float shadow_width)
 {
 	float a = smoothstep(0.5 - shadow_width, 0.5, distance(tc, float2(0.5, 0.5))); 
@@ -158,6 +154,13 @@ float2 project(float2 tc, float2 tangent, float distance, float size)
 	parallax_tc.x = (parallax_tc.x + (size - 1) / 2) / size;
 	parallax_tc.y = (parallax_tc.y + (size - 1) / 2) / size;
     return parallax_tc;
+}
+
+// The skew goes on the unit tangent and binormal: v_T / v_B carry the sight's model scale, so a bare
+// + 0.0039 tilted the frame by 0.0039 / scale and the same scope sat differently on differently scaled guns.
+float3x3 precision_skew_frame(float3 v_T, float3 v_B, float3 v_N)
+{
+	return float3x3(normalize(v_T) + 0.0039, normalize(v_B) + 0.0039, normalize(v_N));
 }
 
 float4 blur_sample(float2 uv)
@@ -282,7 +285,7 @@ int fusion_code_value()
 
 int fusion_color_value()
 {
-	return 1 + (fusion_code_value() % 4);
+	return S3DS_BUS ? clamp(int(bus_s3ds_nvg.z), 1, 4) : 1 + (fusion_code_value() % 4);
 }
 
 int packed_white_fusion_value()
@@ -292,11 +295,13 @@ int packed_white_fusion_value()
 
 float white_fusion_fade()
 {
-	return float(packed_white_fusion_value() % 101) / 100.0;
+	return S3DS_BUS ? bus_s3ds_fade.x : float(packed_white_fusion_value() % 101) / 100.0;
 }
 
 float decoded_dirt_intensity()
 {
+	if (S3DS_BUS)
+		return bus_s3ds_image.z;
 	if (fusion_color_value() != 3)
 		return s3ds_param_3.z;
 	return floor(float(packed_white_fusion_value()) / 101.0) / 100.0;
@@ -307,8 +312,9 @@ float3 apply_nvg(float2 tc, float3 img)
 	// Adapted from Beef's Shader Based NVGs. The scope mesh supplies the mask,
 	// so only generation, gain and image-tube processing are applied here.
 	float packed_nvg = frac(s3ds_param_4.w);
-	int generation = clamp(int(floor(packed_nvg * 10.0 + 0.001)), 1, 4);
-	float gain = max(floor((packed_nvg - float(generation) * 0.1) * 1000.0 + 0.5) / 10.0, 0.1);
+	int console_generation = clamp(int(floor(packed_nvg * 10.0 + 0.001)), 1, 4);
+	int generation = S3DS_BUS ? clamp(int(bus_s3ds_nvg.x), 1, 4) : console_generation;
+	float gain = S3DS_BUS ? max(bus_s3ds_nvg.y, 0.1) : max(floor((packed_nvg - float(console_generation) * 0.1) * 1000.0 + 0.5) / 10.0, 0.1);
 	int fusion_color = fusion_color_value();
 
 	float3 tube_color = generation == 1
@@ -359,7 +365,7 @@ float3 apply_nvg(float2 tc, float3 img)
 	}
 
 	if ((fusion_color == 1 || fusion_color == 2)
-		&& SETTING(int(floor(s3ds_param_4.w)), ST_FUSION_OUTLINE)
+		&& SETTING(int(floor(S3DS_BUS ? bus_s3ds_lenscolor.w : s3ds_param_4.w)), ST_FUSION_OUTLINE)
 		&& (thermal_battery_charge() < -0.5 || thermal_battery_charge() > THERMAL_CRITICAL_CHARGE))
 	{
 		float core = smoothstep(0.12, 0.42, scope_nvg_contour(tc, 0.70));
@@ -379,7 +385,7 @@ float3 apply_white_fusion(float2 tc, float3 image)
 {
 	int fusion_color = fusion_color_value();
 	if ((fusion_color != 3 && fusion_color != 4)
-		|| !SETTING(int(floor(s3ds_param_4.w)), ST_FUSION_OUTLINE)
+		|| !SETTING(int(floor(S3DS_BUS ? bus_s3ds_lenscolor.w : s3ds_param_4.w)), ST_FUSION_OUTLINE)
 		|| (thermal_battery_charge() >= -0.5 && thermal_battery_charge() <= THERMAL_CRITICAL_CHARGE))
 		return image;
 
@@ -441,30 +447,23 @@ float2 fisheye(float2 tc, float2 tangent)
 
 	float fish_power = 1 + FISHEYE_STRENGTH * length(tangent);
 	float2 fished = fisheye_shift(tc, fish_power, project(float2(0.5, 0.5), tangent, FISHEYE_PROJECT, 1.0));
-	return fished - tc;
+	return (fished - tc) * saturate(scope_scene_control.x);
 }
 
-// The 1P59 dial's angle (reticle_dial_angle). Non-linear zoom correction: zoom_part should normally range from
-// 0.0 (3x) to 1.0 (10x).
-float scope_dial_angle(float zoom_part)
+// How far the dial has turned at `current_zoom` of `maximum_zoom`, as the PiP composite turns it
+// (scope_dial_fraction in scope_custom_reticle.h): the position is linear in magnification.
+float scope_dial_turn(float current_zoom, float maximum_zoom)
 {
-	return reticle_dial_angle(pow(saturate(zoom_part), 1.069));
+	return reticle_dial_fraction(maximum_zoom > 1.0 ? (current_zoom - 1.0) / (maximum_zoom - 1.0) : 0.0);
 }
 
 float current_lum()
 {
 	float lum_min = 0.85;
 	float lum_max = 3;
-	float lum = s_tonemap.Load(int3(0, 0, 0)).x;
+	float lum = s3ds_exposure();
 	return clamp(1 - (lum - lum_min) / (lum_max - lum_min), 0, 1);
 }
-
-float current_lum_2(float2 tc)
-{
-    float3 c = s_blur_2.Sample(smp_base, float2(0.5, 0.5)).rgb;
-    return dot(c, float3(0.299, 0.587, 0.114));
-}
-
 
 float4 rgba_blend(float4 b, float4 a)
 {
@@ -573,7 +572,7 @@ float3 tonemap(float3 color, float3 v_pos)
     color = lerp(color, fog_color, fog);
 	color = lerp(color, fog_color, saturate(fog * fog));
 
-	color *= s_tonemap.Load(int3(0, 0, 0)).x;
+	color *= s3ds_exposure();
 	const float fWhiteIntensity = 1.7;
 	const float fWhiteIntensitySQR = fWhiteIntensity * fWhiteIntensity;
     return (color * (1 + color / fWhiteIntensitySQR)) / (color + 1);
@@ -583,55 +582,62 @@ float4 scope_reticle_color(vf I, out float4 emission, out float4 glow)
 {
 	emission = 0;
 	glow = 0;
-	float RETICLE_SIZE = s3ds_param_1.x;
-	float EYE_RELIEF = s3ds_param_1.y;
-	float EXIT_PUPIL = s3ds_param_1.z;
-	int FFP = s3ds_param_1.w;
+	float RETICLE_SIZE = S3DS_OPTICS.x;
+	float EYE_RELIEF = S3DS_OPTICS.y;
+	float EXIT_PUPIL = S3DS_OPTICS.z;
+	int FFP = S3DS_OPTICS.w;
 	
-	float MIN_ZOOM_FOV = m_hud_fov_params.y * 0.75;
+	// The sight's widest zoom factor when a script sends it as s3ds_ffp's fraction (the FFP flag +
+	// factor / 1000; OWC native scopes, whose weapon section has no min_scope_zoom_factor, so the
+	// engine's below is the hip FOV), else the engine's.
+	// (the s3ds_optics lane carries the same packed value)
+	float SENT_MIN_ZOOM = frac(S3DS_OPTICS.w) * 1000;
+	float MIN_ZOOM_FOV = (SENT_MIN_ZOOM > 0.5 ? SENT_MIN_ZOOM : m_hud_fov_params.y) * 0.75;
 	float MAX_ZOOM_FOV = m_hud_fov_params.x * 0.75;
-	float REFLECTION_HUE = s3ds_param_2.x;
-	int MIN_ZOOM_1X = s3ds_param_2.z;
-	float ZOOM_FACTOR = s3ds_param_2.w - fmod(s3ds_param_2.w, 0.01);
+	float REFLECTION_HUE = S3DS_LENS.x;
 	
-	int IMAGE_TYPE = s3ds_param_3.x;
-	int RETICLE_TYPE = s3ds_param_3.y;
+	int IMAGE_TYPE = S3DS_IMAGE.x;
+	// The image's mode (thermal palette, thermal / night vision off) follows the mark switch, unless the image
+	// type carries + 0.5 + palette / 8: then the palette (OWC: a thermal magnifier's, on the reverse key).
+	// (the s3ds_image lane carries the same packed image type and reticle type)
+	float IMAGE_FRAC = frac(S3DS_IMAGE.x);
+	float IMAGE_MARK = IMAGE_FRAC > 0.25 ? floor((IMAGE_FRAC - 0.5) * 8.0 + 0.5) : S3DS_MARK_CURRENT;
+	int RETICLE_TYPE = S3DS_IMAGE.y;
+	// Flattened (user, Oct 11): sent as the reticle type + 0.5 + its colour / 8192 (z_3d_scopes
+	// packed_reticle_type: 4 bits per channel, r * 256 + g * 16 + b). Not for screen reticles.
+	float RETICLE_FRAC = frac(S3DS_IMAGE.y);
+	bool RETICLE_FLATTEN = RETICLE_FRAC > 0.25 && RETICLE_TYPE != RT_SCREEN && RETICLE_TYPE != RT_FLAT_SCREEN;
+	int FLATTEN_CODE = clamp(int((RETICLE_FRAC - 0.5) * 8192.0 + 0.5), 0, 4095);
+	float3 FLATTEN_COLOR = float3(float(FLATTEN_CODE / 256), float((FLATTEN_CODE / 16) % 16), float(FLATTEN_CODE % 16)) / 15.0;
+	// Lit reticle colours brighter and more saturated (s3ds_vivid, s3ds_exposure.h; user, Nov 27).
+	FLATTEN_COLOR = s3ds_vivid(FLATTEN_COLOR);
+	float3 RETICLE_COLOR = s3ds_vivid(S3DS_MARK_COLOR);
 	// A reticle atlas describes itself: the profile's type still shapes the lens (and the legacy reticle coordinate
 	// below), its bitmap decoding never applies (MARK_TYPE)
 	const ReticleAtlas atlas = reticle_atlas_open(s_base);
 	float DIRT_INTENSITY = decoded_dirt_intensity();
-	float CHROMA_POWER = s3ds_param_3.w;
+	float CHROMA_POWER = S3DS_IMAGE.w;
 	
-	float3 LENS_COLOR = s3ds_param_4.xyz;
-	int SETTINGS = s3ds_param_4.w;
+	float3 LENS_COLOR = S3DS_BUS ? bus_s3ds_lenscolor.xyz : s3ds_param_4.xyz;
+	int SETTINGS = S3DS_BUS ? bus_s3ds_lenscolor.w : s3ds_param_4.w;
 
-	// ZOOM_FACTOR = 1 => (0, 1); ZOOM_FACTOR = 1.5 => (0.4, 1.1)
-	float IMAGE_PROJECT = 0.8 * ZOOM_FACTOR - 0.8;
-	float IMAGE_SIZE = 0.2 * ZOOM_FACTOR + 0.8;
-	
 	float RETICLE_PROJECT = 10;
 	float SHADOW_WIDTH = 0.15;
 	
 	if (RETICLE_TYPE == RT_FLAT_SCREEN)
 		RETICLE_PROJECT = 0;
 	
-	float3x3 TBN;
-	if (SCOPE_PRECISION_MODE == 1)
-		TBN = float3x3(I.v_T + 0.0039, I.v_B + 0.0039, I.v_N);
-	else
-		TBN = cotangent_frame(I.v_N, I.v_P, I.tc0.xy);
+	float3x3 TBN = precision_skew_frame(I.v_T, I.v_B, I.v_N);
 	
     float3 V_tangent = normalize(float3(dot(-I.v_P, TBN[0]), dot(-I.v_P, TBN[1]), dot(-I.v_P, TBN[2])));
 	
-	float current_zoom = max(MIN_ZOOM_FOV / ogse_c_screen.x, 1);
-	float zoom_part = max(0, (ogse_c_screen.x - MIN_ZOOM_FOV) / (MAX_ZOOM_FOV - MIN_ZOOM_FOV));
+	// Inspect changes projection, not the weapon's optical zoom or dial position.
+	// z/w are zero while no weapon is held (a lens on a world model): the camera FOV stands in.
+	const float optical_fov = m_hud_fov_params.z > 0.0 ? m_hud_fov_params.z : ogse_c_screen.x;
+	float current_zoom = max(MIN_ZOOM_FOV / optical_fov, 1);
+	float zoom_part = max(0, (optical_fov - MIN_ZOOM_FOV) / (MAX_ZOOM_FOV - MIN_ZOOM_FOV));
 	if (MAX_ZOOM_FOV == MIN_ZOOM_FOV) {
 		zoom_part = 0;
-	}
-	
-	if (MIN_ZOOM_1X) {
-		IMAGE_PROJECT *= zoom_part;
-		IMAGE_SIZE = 1 + (IMAGE_SIZE - 1) * zoom_part;
 	}
 	
 	if (!SETTING(SETTINGS, ST_CHROMATISM)
@@ -644,15 +650,14 @@ float4 scope_reticle_color(vf I, out float4 emission, out float4 glow)
 	// Sight reticle, true PiP zeroes the view-coupled terms so the reticle sits rigid.
 	const bool true_pip = shader_scope_params.w < -1.5;
 	float pip_k = true_pip ? 0.0 : 1.0;
-	float2 reticle_lens_tc = project(I.tc0, V_tangent.xy * pip_k, RETICLE_PROJECT, RETICLE_SIZE);
-float2 reticle_tc = project(I.tc0, V_tangent.xy * pip_k, RETICLE_PROJECT, RETICLE_SIZE * (FFP || RETICLE_TYPE == RT_GIPERON || RETICLE_TYPE == RT_DFP ? current_zoom : 1));
-
-	float lum_2 = current_lum_2(reticle_tc);
-
+    const float2 bitmap_tangent = scope_lens_bitmap_tangent(I.tc0);
+	float2 reticle_lens_tc = project(I.tc0, bitmap_tangent * pip_k, RETICLE_PROJECT, RETICLE_SIZE);
+	float2 reticle_tc = project(I.tc0, bitmap_tangent * pip_k, RETICLE_PROJECT,
+		RETICLE_SIZE * (FFP || RETICLE_TYPE == RT_GIPERON || RETICLE_TYPE == RT_DFP ? current_zoom : 1));
 
 	if (RETICLE_TYPE != RT_FLAT_SCREEN)
 	{
-		float2 fish = fisheye(I.tc0, V_tangent.xy) / current_zoom * pip_k;
+		float2 fish = fisheye(I.tc0, bitmap_tangent) / current_zoom * pip_k;
 		reticle_lens_tc += fish;
 		reticle_tc += fish;
 	}
@@ -665,16 +670,18 @@ float2 reticle_tc = project(I.tc0, V_tangent.xy * pip_k, RETICLE_PROJECT, RETICL
 		reticle_lens_tc -= correction / max(RETICLE_SIZE, 0.001);
 		reticle_tc -= correction / max(reticle_scale, 0.001);
 	}
-	// where the bitmap would be sampled: an atlas in 3dss scale mode follows it
-	const float2 reticle_legacy_tc = reticle_tc;
-	const float2 reticle_legacy_lens_tc = reticle_lens_tc;
-	const int MARK_TYPE = atlas.recognised ? RT_NONE : RETICLE_TYPE;
+	if (FFP || RETICLE_TYPE == RT_GIPERON || RETICLE_TYPE == RT_DFP || RETICLE_TYPE == RT_DFP_ALT)
+		reticle_tc = scope_scene_warp_uv(reticle_tc, I.tc0);
+	// a reticle atlas takes the bitmap's place; outside any branch, the view carries screen derivatives
+	const ReticleView reticle_view = reticle_scope_view(reticle_tc, reticle_lens_tc,
+		scope_dial_turn(current_zoom, MIN_ZOOM_FOV / max(MAX_ZOOM_FOV, 1e-4)));
+	int MARK_TYPE = atlas.recognised ? RT_NONE : RETICLE_TYPE;
     float4 mark_texture = float4(0, 0, 0, 0);
 	if (reticle_tc.x >= 0 && reticle_tc.x <= 1 && reticle_tc.y >= 0 && reticle_tc.y <= 1)
 	{
 		if (MARK_TYPE == RT_MARK_MAGNIFIER)
 			reticle_tc = mark_adjust(reticle_tc);
-		mark_texture = s_base.Sample(smp_base, clamp(reticle_tc, 0, 1));
+		mark_texture = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_tc, 0, 1));
 	}
 	if (atlas.recognised)
 		mark_texture = float4(0, 0, 0, 0);
@@ -685,23 +692,22 @@ if (MARK_TYPE == RT_DFP)
     float4 tex_sfp = float4(0,0,0,0);
 
     if (reticle_tc.x >= 0 && reticle_tc.x <= 1 && reticle_tc.y >= 0 && reticle_tc.y <= 1)
-        tex_ffp = s_base.Sample(smp_base, clamp(reticle_tc, 0, 1));
+        tex_ffp = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_tc, 0, 1));
 
     if (reticle_lens_tc.x >= 0 && reticle_lens_tc.x <= 1 && reticle_lens_tc.y >= 0 && reticle_lens_tc.y <= 1)
-        tex_sfp = s_base.Sample(smp_base, clamp(reticle_lens_tc, 0, 1));
+        tex_sfp = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_lens_tc, 0, 1));
 
     float vis = max(tex_ffp.r, tex_sfp.g);
 
     // Blue channel = illumination mask
     float led = tex_sfp.b;
 
-    // When illumination is off (markswitch_color is black), hide the blue channel entirely
-    // We can detect that by color intensity or use markswitch_color.a if it toggles LED state
-    float illum_enabled = saturate(dot(markswitch_color.rgb, 1.0)); // sums RGB, 0 = off, >0 = on
+    // When illumination is off (the mark colour is black), hide the blue channel entirely
+    float illum_enabled = saturate(dot(S3DS_MARK_COLOR, 1.0)); // sums RGB, 0 = off, >0 = on
 
     // Construct layers
     float4 base_lines = float4(0.0, 0.0, 0.0, vis);
-    float4 led_layer  = float4(markswitch_color.rgb, led * illum_enabled);
+    float4 led_layer  = float4(RETICLE_COLOR, led * illum_enabled);
 
     mark_texture = rgba_blend(base_lines, led_layer);
 }
@@ -712,23 +718,22 @@ if (MARK_TYPE == RT_DFP_ALT)
     float4 tex_sfp = float4(0,0,0,0);
 
     if (reticle_tc.x >= 0 && reticle_tc.x <= 1 && reticle_tc.y >= 0 && reticle_tc.y <= 1)
-        tex_ffp = s_base.Sample(smp_base, clamp(reticle_tc, 0, 1));
+        tex_ffp = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_tc, 0, 1));
 
     if (reticle_lens_tc.x >= 0 && reticle_lens_tc.x <= 1 && reticle_lens_tc.y >= 0 && reticle_lens_tc.y <= 1)
-        tex_sfp = s_base.Sample(smp_base, clamp(reticle_lens_tc, 0, 1));
+        tex_sfp = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_lens_tc, 0, 1));
 
     float vis = max(tex_ffp.r, tex_sfp.g);
 
     // Blue channel = illumination mask, works only on the FFP
     float led = tex_ffp.b;
 
-    // When illumination is off (markswitch_color is black), hide the blue channel entirely
-    // We can detect that by color intensity or use markswitch_color.a if it toggles LED state
-    float illum_enabled = saturate(dot(markswitch_color.rgb, 1.0)); // sums RGB, 0 = off, >0 = on
+    // When illumination is off (the mark colour is black), hide the blue channel entirely
+    float illum_enabled = saturate(dot(S3DS_MARK_COLOR, 1.0)); // sums RGB, 0 = off, >0 = on
 
     // Construct layers
     float4 base_lines = float4(0.0, 0.0, 0.0, vis);
-    float4 led_layer  = float4(markswitch_color.rgb, led * illum_enabled);
+    float4 led_layer  = float4(RETICLE_COLOR, led * illum_enabled);
 
     mark_texture = rgba_blend(base_lines, led_layer);
 }
@@ -737,16 +742,16 @@ if (MARK_TYPE == RT_DFP_ALT)
 	if (MARK_TYPE == RT_GIPERON)
 {
     mark_texture = mark_texture.r;
-    float finder = s_base.Sample(smp_base, clamp(reticle_lens_tc, 0, 1)).g;
+    float finder = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_lens_tc, 0, 1)).g;
 
-    float angle = scope_dial_angle(zoom_part);
+    float angle = reticle_dial_angle(scope_dial_turn(current_zoom, MIN_ZOOM_FOV / max(MAX_ZOOM_FOV, 1e-4)));
 
     float2 tc = reticle_lens_tc - 0.5;
     tc = float2(tc.x * cos(angle) - tc.y * sin(angle),
                 tc.x * sin(angle) + tc.y * cos(angle));
     tc += 0.5;
 
-    float numbers = s_base.Sample(smp_base, clamp(tc + fisheye(I.tc0, V_tangent.xy) * pip_k, 0, 1)).b;
+    float numbers = reticle_bitmap_sample(s_base, smp_base, clamp(tc + fisheye(I.tc0, V_tangent.xy) * pip_k, 0, 1)).b;
     giperon_sfp = float4(0, 0, 0, max(finder, numbers));
 }
 
@@ -755,24 +760,24 @@ if (MARK_TYPE == RT_DFP_ALT)
 		float3 black = float3(0, 0, 0);
 		float3 text = float3(0.3, 0.3, 0.3);
 		float tritium_lum = 0.2;
-		mark_texture = rgba_blend(rgba_blend(float4(black, mark_texture.r), float4(markswitch_color.rgb * max(tritium_lum, lum * 2), mark_texture.g)), float4(text, mark_texture.b * lum));
+		mark_texture = rgba_blend(rgba_blend(float4(black, mark_texture.r), float4(RETICLE_COLOR * max(tritium_lum, lum * 2), mark_texture.g)), float4(text, mark_texture.b * lum));
 	}
 	
 	
 	if (MARK_TYPE == RT_LED || MARK_TYPE == RT_GIPERON)
 	{
-		mark_texture = float4(markswitch_color.rgb, mark_texture.a);
-		giperon_sfp = float4(markswitch_color.rgb, giperon_sfp.a);
+		mark_texture = float4(RETICLE_COLOR, mark_texture.a);
+		giperon_sfp = float4(RETICLE_COLOR, giperon_sfp.a);
 	}
 	
 	if (MARK_TYPE == RT_SPECTER)
 	{
 		float3 black = float3(0, 0, 0);
 		float4 light = float4(0, 0, 0, 0);
-		if (markswitch_current.x == 1)
-			light = float4(markswitch_color.rgb, mark_texture.g);
-		if (markswitch_current.x == 2)
-			light = float4(markswitch_color.rgb, mark_texture.b);
+		if (S3DS_MARK_CURRENT == 1)
+			light = float4(RETICLE_COLOR, mark_texture.g);
+		if (S3DS_MARK_CURRENT == 2)
+			light = float4(RETICLE_COLOR, mark_texture.b);
 		
 		mark_texture = rgba_blend(float4(black, mark_texture.r), light);
 	}
@@ -780,7 +785,20 @@ if (MARK_TYPE == RT_DFP_ALT)
 	if (MARK_TYPE == RT_LED_MASKED)
 	{
 		float3 black = float3(0, 0, 0);
-		mark_texture = rgba_blend(float4(black, mark_texture.r), float4(markswitch_color.rgb, mark_texture.g));
+		mark_texture = rgba_blend(float4(black, mark_texture.r), float4(RETICLE_COLOR, mark_texture.g));
+	}
+
+	// Flattened (user, Oct 11: a thermal / NV clip-on over a sight whose reticle texture uses its
+	// channels as layers): the reticle as its own type composed it, in one colour, the one sent
+	// with the type (the sight's s3ds_reticle_flatten_colors, picked with the mark switch key).
+	// An additive one is drawn over the image instead, so a dark colour shows.
+	if (RETICLE_FLATTEN)
+	{
+		mark_texture = float4(FLATTEN_COLOR, mark_texture.a);
+		if (MARK_TYPE == RT_GIPERON)
+			giperon_sfp = float4(FLATTEN_COLOR, giperon_sfp.a);
+		if (MARK_TYPE == RT_ADDITIVE)
+			MARK_TYPE = RT_NONE;
 	}
 	
 	if (!SETTING(SETTINGS, ST_SEE_THROUGH))
@@ -818,16 +836,16 @@ if (MARK_TYPE == RT_DFP_ALT)
 	}
 	
 	const float authored_pupil_size = EXIT_PUPIL * (SETTING(SETTINGS, ST_SEE_THROUGH) ? 1 : m_hud_params.x);
+	const bool inside_excluded = RETICLE_TYPE == RT_SCREEN
+		|| RETICLE_TYPE == RT_FLAT_SCREEN
+		|| RETICLE_TYPE == RT_SPECTER
+		|| RETICLE_TYPE == RT_ACOG
+		|| RETICLE_TYPE == RT_MARK_MAGNIFIER;
+	const bool uses_authored_inside = svp_scope_uses_authored_inside(FFP, inside_excluded);
 	float eyebox_transmission = 1.0;
 	float4 shadow_texture;
 	if (svp_physical_optics_active())
 	{
-		const bool inside_excluded = RETICLE_TYPE == RT_SCREEN
-			|| RETICLE_TYPE == RT_FLAT_SCREEN
-			|| RETICLE_TYPE == RT_SPECTER
-			|| RETICLE_TYPE == RT_ACOG
-		|| RETICLE_TYPE == RT_MARK_MAGNIFIER;
-		const bool uses_authored_inside = svp_scope_uses_authored_inside(FFP, inside_excluded);
 		const float2 tube_pupil_tc = svp_scope_tunneling_tc(I.tc0);
 		shadow_texture = svp_profiled_tunneling_shadow(tube_pupil_tc, uses_authored_inside);
 	}
@@ -848,19 +866,13 @@ if (MARK_TYPE == RT_DFP_ALT)
 	}
 	
 	// LED-illuminated scope interior
-	const bool inside_excluded = RETICLE_TYPE == RT_SCREEN
-		|| RETICLE_TYPE == RT_FLAT_SCREEN
-		|| RETICLE_TYPE == RT_SPECTER
-		|| RETICLE_TYPE == RT_ACOG
-		|| RETICLE_TYPE == RT_MARK_MAGNIFIER;
-	const bool uses_authored_inside = svp_scope_uses_authored_inside(FFP, inside_excluded);
 	const bool renders_authored_inside = uses_authored_inside
-		&& (!true_pip || svp_physical_optics_active());
+		&& !true_pip; // Physical PiP tubes do not use authored LED wall illumination.
 	const float2 inside_tc = clamp((reticle_lens_tc - 0.5) * 0.62 + 0.5, 0, 1);
 	float4 inside = 0;
 	if (renders_authored_inside) {
 		inside = svp_sample_authored_inside(inside_tc);
-		inside.rgb = markswitch_color.rgb * inside.r;
+		inside.rgb = S3DS_MARK_COLOR * inside.r;
 	}
 
 	// Dirt texture
@@ -870,32 +882,14 @@ if (MARK_TYPE == RT_DFP_ALT)
 	float4 dirt = s_dirt.Sample(smp_base, I.tc0);
 	dirt = saturate(float4((1 - dirt.rgb) * 1.5 * calc_model_lq_lighting(lensnormal), dirt.a * DIRT_INTENSITY));
 
-	// Back image
-	float2 screen_tc = I.hpos.xy * screen_res.zw;
-	float zoom = lerp(1, IMAGE_SIZE, m_hud_params.x);
-	float shift = lerp(0, IMAGE_PROJECT, m_hud_params.x);
-	float2 scope_tc = (1.0 / zoom) * (screen_tc.xy - 0.5) + 0.5;
-	V_tangent.x = V_tangent.x / screen_res.x * screen_res.y;
-	scope_tc = scope_tc + V_tangent.xy * shift;
-
-	// Atlas reticle angle from the frame pixel this lens pixel shows, so it stays registered with the world.
-	// The bore is the lens centre seen at zero parallax; the main camera maps frame UV to view tangents.
-	const float2 reticle_tc_dx = ddx(I.tc0);
-	const float2 reticle_tc_dy = ddy(I.tc0);
-	const float reticle_det = reticle_tc_dx.x * reticle_tc_dy.y - reticle_tc_dy.x * reticle_tc_dx.y;
-	const float2 reticle_to_centre = 0.5 - I.tc0;
-	const float2 reticle_centre_px = float2(reticle_tc_dy.y * reticle_to_centre.x - reticle_tc_dy.x * reticle_to_centre.y,
-		reticle_tc_dx.x * reticle_to_centre.y - reticle_tc_dx.y * reticle_to_centre.x) / (abs(reticle_det) > 1e-12 ? reticle_det : 1e-12);
-	const float2 reticle_bore_tc = (screen_tc + reticle_centre_px * screen_res.zw - 0.5) / zoom + 0.5;
-	const float2 reticle_tan_half = float2(ogse_c_screen.z / max(ogse_c_screen.y, 0.01), ogse_c_screen.z);
-	const float2 reticle_angle = reticle_atlas_angle(atlas, reticle_atlas_frame_tangent(scope_tc, reticle_tan_half),
-		reticle_atlas_frame_tangent(reticle_bore_tc, reticle_tan_half));
-	const ReticleView reticle_view = reticle_atlas_view_dial(reticle_atlas_view(atlas, reticle_angle, shader_scope_params.x,
-		reticle_legacy_tc, reticle_legacy_lens_tc), scope_dial_angle(zoom_part));
-	const float4 reticle_illumination = reticle_atlas_lighting(atlas, markswitch_color, markswitch_current.x);
+    // One lens-local angular chart for scene sampling.
+    const float2 image_uv = I.tc0 + scope_scene_warp_delta(I.tc0);
+    float2 scope_tc = true_pip ? image_uv
+        : scope_native_frame_uv(image_uv, I.tc0, I.v_P, I.v_N, ogse_c_screen);
+	const float4 reticle_illumination = reticle_atlas_lighting(atlas, float4(S3DS_MARK_COLOR, 0), S3DS_MARK_CURRENT);
 	ReticleMarks reticle_marks = (ReticleMarks)0;
 	if (atlas.valid)
-		reticle_marks = reticle_atlas_marks(s_base, atlas, reticle_view, markswitch_current.x);
+		reticle_marks = reticle_atlas_marks(s_base, atlas, reticle_view, S3DS_MARK_CURRENT, reticle_illumination.w);
 
 	if (RETICLE_TYPE == RT_SPECTER) {
 		float smooth_zoom_part = smoothstep(0, 1, zoom_part);
@@ -906,7 +900,7 @@ if (MARK_TYPE == RT_DFP_ALT)
 	}
 
 	float3 back;
-	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && markswitch_current.x < 2) {
+	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && IMAGE_MARK < 2) {
 		float pixelate = SETTING(SETTINGS, ST_THERMAL_PIXELATION) ? int(current_zoom) : 1;
 		if (shader_scope_params.w < -1.5) {
 			// true PiP panel fill: the sensor frame fills the display, the vertical crop keeps
@@ -935,24 +929,11 @@ if (MARK_TYPE == RT_DFP_ALT)
 			float n = frac(sin(dot(cell, float2(12.9898, 78.233)) + floor(timers.x * 12.0) * 3.7) * 43758.5453);
 			back *= 0.92 + 0.16 * n;
 		}
-		if (markswitch_current.x == 1) {
+		if (IMAGE_MARK == 1) {
 			back = 1 - back;
 		}
 		if (IMAGE_TYPE == IT_THERMAL_COLOR) {
 		    back = s_heat_map.Sample(smp_base, float2(back.x, 0.5));
-		}
-		// true PiP: content behind the front lens blocks the optic, veil it dark (no geometry clip)
-		if (shader_scope_params.w < -1.5 && svp_optics.z > 0 && gbd.P.z > 0.01)
-			back *= 0.45 + 0.55 * smoothstep(svp_optics.z - 0.2, svp_optics.z, gbd.P.z);
-		// LCD subpixel mask, the stock lcd_effect look re-enabled deliberately for the panel
-		if (shader_scope_params.w < -1.5 && svp_control.w > 0.5)
-		{
-			int2 px = int2(I.hpos.xy);
-			float3 m = float3(0.4, 0.4, 0.4);
-			int c = px.x % 3;
-			if (c == 1) m.r = 1; else if (c == 2) m.g = 1; else m.b = 1;
-			if (px.y % 3 == 0) m = float3(0.25, 0.25, 0.25);
-			back *= lerp(float3(1, 1, 1), m * 2.0, 0.6);
 		}
 	} else {
 		// true PiP clean optics strip blur/chroma on glass and NV, thermal displays keep theirs
@@ -966,7 +947,7 @@ if (MARK_TYPE == RT_DFP_ALT)
 		back *= lcd_effect(I.hpos);
 	}
 
-	if (IMAGE_TYPE == IT_NV && markswitch_current.x == 0) {
+	if (IMAGE_TYPE == IT_NV && IMAGE_MARK == 0) {
 		back = apply_nvg(scope_tc, back);
 	}
 	back = apply_white_fusion(scope_tc, back);
@@ -1064,54 +1045,53 @@ if (MARK_TYPE == RT_DFP_ALT)
 	}
 	final_scope = lerp(final_scope, final_scope_2.rgb, final_scope_2.a);
 	float3 reticle_emission = 0;
+	ReticleEmission reticle_parts = (ReticleEmission)0;
 	if (atlas.valid)
 	{
-		reticle_emission = reticle_atlas_emission(atlas, reticle_marks, reticle_illumination)
+		reticle_emission = reticle_atlas_emission(atlas, reticle_marks, reticle_illumination, reticle_parts)
 			* (1.0 - max(shadow_texture.a, mark_shadow.a))
 			* (true_pip ? eyebox_transmission : 1.0)
 			* (SETTING(SETTINGS, ST_SEE_THROUGH) ? 1.0 : m_hud_params.x);
 		// a thermal display's reticle dims with its battery and goes out when it is flat, like the display
 		const float reticle_battery = thermal_battery_charge();
-		if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && markswitch_current.x < 2 && reticle_battery > -0.5)
+		if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && IMAGE_MARK < 2 && reticle_battery > -0.5)
 			reticle_emission *= reticle_battery <= THERMAL_CRITICAL_CHARGE ? 0.0 : thermal_power_signal(reticle_battery);
 	}
 	if (reticle_atlas_emission_external())
 	{
 		// the lens covers the glow behind it with its own: its reticle, and the reflex reticles its image shows
 		// (a magnifier over a red dot), taken from the copies the engine made with the frame
-		float3 reticle_image = 0, reticle_image_glow = 0;
-		const bool glass_image = !((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && markswitch_current.x < 2)
-			&& !(IMAGE_TYPE == IT_NV && markswitch_current.x == 0);
+		float4 reticle_image = 0, reticle_image_glow = 0;
+		const bool glass_image = !((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && IMAGE_MARK < 2)
+			&& !(IMAGE_TYPE == IT_NV && IMAGE_MARK == 0);
 		if (glass_image && reticle_atlas_reflex_glow.y > 0.5)
 		{
 			const float reach = true_pip ? eyebox_transmission : 1.0;
 			float cover = (1.0 - final_scope_1.a) * (1.0 - final_scope_2.a) * (1.0 - final_scope_3.a) * reach;
 			if (atlas.recognised)
 				cover *= 1.0 - reticle_marks.paint * reach;
-			reticle_image = s_reticle_image_emission.SampleLevel(smp_linear, scope_tc, 0).rgb * LENS_COLOR * cover;
-			reticle_image_glow = s_reticle_image_glow.SampleLevel(smp_linear, scope_tc, 0).rgb * LENS_COLOR * cover;
+			reticle_image = s_reticle_image_emission.SampleLevel(smp_linear, scope_tc, 0) * float4(LENS_COLOR * cover, cover);
+			reticle_image_glow = s_reticle_image_glow.SampleLevel(smp_linear, scope_tc, 0) * float4(LENS_COLOR * cover, cover);
 		}
 		// the lens dirt over the reticle dims its light and scatters part of it into the glow
-		emission = float4(reticle_emission * (1.0 - final_scope_3.a) + reticle_image, 1.0);
-		glow = float4(reticle_atlas_glow_out(atlas, reticle_emission * (1.0 - 0.5 * final_scope_3.a)).rgb
-			+ reticle_image_glow, 1.0);
+		emission = reticle_atlas_core_out(reticle_parts, reticle_emission * (1.0 - final_scope_3.a)) + reticle_image;
+		glow = reticle_atlas_glow_out(reticle_parts, reticle_emission * (1.0 - final_scope_3.a)) + reticle_image_glow;
 	}
 	else
-		final_scope += reticle_atlas_inline(reticle_emission);
+		final_scope += reticle_atlas_inline(reticle_parts, reticle_emission);
 	final_scope += specular;
 	final_scope = lerp(final_scope, final_scope_3.rgb, final_scope_3.a);
 
 
 	float battery_charge = thermal_battery_charge();
 	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR)
-		&& markswitch_current.x < 2
+		&& IMAGE_MARK < 2
 		&& battery_charge > -0.5)
 	{
 		if (battery_charge <= THERMAL_CRITICAL_CHARGE)
 		{
-			int battery_texture_code = int(floor(frac(s3ds_param_4.w) * 10000.0 + 0.5)) % 10;
-			if (battery_texture_code >= 4)
-				final_scope = s_base.Sample(smp_base, clamp(reticle_tc, 0, 1)).rgb;
+			if (S3DS_BUS ? (bus_s3ds_nvg.w > 0.5) : (fusion_code_value() >= 4))
+				final_scope = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_tc, 0, 1)).rgb;
 			else
 				final_scope = s_powered_off.Sample(smp_base, clamp(reticle_tc, 0, 1)).rgb;
 		}
@@ -1122,11 +1102,14 @@ if (MARK_TYPE == RT_DFP_ALT)
 	return float4(final_scope, 1);
 }
 
-// SV_Target2 and 3 take the atlas reticle glow core and glow source when the engine binds its glow targets there
-// (reticle_atlas.h); without them both stay 0, which leaves whatever is bound there untouched under the lens blend
+// SV_Target1 puts the lens in SSS TAA's skip mask (the engine binds SSS's motion vectors there for the stock lens
+// pass). SV_Target2 and 3 take the atlas reticle glow core and glow source when the engine binds its glow targets
+// there (reticle_atlas.h); without them both stay 0, which leaves whatever is bound there untouched under the lens
+// blend
 struct ScopeReticleOut
 {
 	float4 color : SV_Target0;
+	float4 taa_skip : SV_Target1;
 	float4 emission : SV_Target2;
 	float4 glow : SV_Target3;
 };
@@ -1135,5 +1118,8 @@ ScopeReticleOut main(vf I)
 {
 	ScopeReticleOut O;
 	O.color = scope_reticle_color(I, O.emission, O.glow);
+	// required: the lens skips TAA (motion vectors 0, HUD, mask 1). Its pixels carry the scene's motion, not the
+	// reticle's or the magnified view's, so under TAA the reticle smears and shimmers whenever the sight moves
+	O.taa_skip = float4(0, 0, 1, 1);
 	return O;
 }

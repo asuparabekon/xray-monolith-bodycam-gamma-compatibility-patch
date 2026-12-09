@@ -1,4 +1,4 @@
-// PIP_COMPAT_PATCH scope_custom_image 20261007 3dss502
+// PIP_COMPAT_PATCH scope_custom_image 20261203 3dss503
 /*
 	=====================================================================
 	Addon      : Shader 3D Scopes
@@ -14,6 +14,7 @@
 
 #define LCD_RES float2(640,640)
 #include "svp_hooks_image.h"
+#include "scope_scene_warp.h"
 #include "svp_hooks_shadow.h"
 
 float2 SCOPECOORD_TO_TEXCOORD_SCREEN(float2 sc) {
@@ -42,8 +43,8 @@ float2 SCOPECOORD_TO_TEXCOORD_SCREEN(float2 sc) {
 
 float3 scope_custom_image(Scope s) {
 	
-	int FFP = s3ds_param_1.w;
-	float CHROMA_POWER = s3ds_param_3.w;
+	int FFP = S3DS_OPTICS.w;
+	float CHROMA_POWER = S3DS_IMAGE.w;
 	CHROMA_POWER = svp_img_chroma_power(CHROMA_POWER, s);
 	float2 reticle_tc = FFP ? s.ffp : s.sfp;
 	
@@ -57,9 +58,9 @@ float3 scope_custom_image(Scope s) {
 		coord = s.tc0;
 	}
 
-	float2 scope_tc = SCOPECOORD_TO_TEXCOORD(coord);
+	float2 scope_tc = SCOPECOORD_TO_TEXCOORD(isSVPActive() ? coord : s.tc0);
 	
-	if (RETICLE_TYPE != RT_FLAT_SCREEN)
+	if (isSVPActive() && RETICLE_TYPE != RT_FLAT_SCREEN)
 	{
 		// fisheye off under true PiP (w < -1.5), fake modes keep it
 		float2 fish = fisheye(s.tc0, (V_tangent.xy * svp_effective_mas(mas_scale()))) / current_zoom * (shader_scope_params.w < -1.5 ? 0.0 : 1.0);
@@ -74,12 +75,15 @@ float3 scope_custom_image(Scope s) {
 	// A passive thermal sight is ordinary glass; preserve sensor treatment only
 	// while its thermal display is selected.
 	bool thermal_live = (IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR)
-		&& markswitch_current.x < 2;
+		&& IMAGE_MARK < 2;
+	if (!thermal_live)
+		scope_tc = isSVPActive() ? scope_scene_warp_uv(scope_tc, s.tc0)
+            : scope_native_frame_uv(s.tc0 + scope_scene_warp_delta(s.tc0), s.tc0, s.v_P, s.v_N, ogse_c_screen);
 	bool pip_glass_strip = shader_scope_params.w < -1.5 && !thermal_live;
 	bool blur = SETTING(SETTINGS, ST_NVG_BLUR) && !(pip_glass_strip && svp_control.z > 0.5) && floor(shader_param_8.x) != 0 || zoomRotateFactor() == 0;
 
 	float3 back = back_image_sample(s.tc0, scope_tc, CHROMA_POWER, blur, SETTING(SETTINGS, ST_CHROMATISM) && !(pip_glass_strip && svp_control.y > 0.5));
-	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && markswitch_current.x < 2) {
+	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && IMAGE_MARK < 2) {
 		// fake mode authored pixelation (true PiP re-applies it on the filled tc below)
 		if (SETTING(SETTINGS, ST_THERMAL_PIXELATION) && shader_scope_params.w >= -1.5) {
 			float pixelate = curMag();
@@ -89,19 +93,19 @@ float3 scope_custom_image(Scope s) {
 		}
 
 		svp_img_thermal_fill(scope_tc, s);
+		scope_tc = scope_scene_warp_uv(scope_tc, s.tc0);
 
 		float2 rez = screen_res.xy;
 
 		gbuffer_data gbd = gbuffer_load_data(scope_tc, scope_tc * rez.xy, 0);
 		back = infrared(gbd, scope_tc * rez.xy, scope_tc);
 		svp_img_sensor_noise(back, scope_tc);
-		if (markswitch_current.x == 1) {
+		if (IMAGE_MARK == 1) {
 			back = 1 - back;
 		}
 		if (IMAGE_TYPE == IT_THERMAL_COLOR) {
 		    back = s_heat_map.Sample(smp_base, float2(back.x, 0.5));
 		}
-		svp_img_thermal_veil(back, gbd);
 		svp_img_lcd_mask(back);
 	} else {
 		// FIXME: Incorrect colorspace
@@ -109,7 +113,7 @@ float3 scope_custom_image(Scope s) {
 		svp_image_glass_fx(back, scope_tc, s);
 	}
 
-	if (IMAGE_TYPE == IT_NV && markswitch_current.x == 0) {
+	if (IMAGE_TYPE == IT_NV && IMAGE_MARK == 0) {
 		// FIXME: Incorrect colorspace
 		if (shader_scope_params.w < -1.5 && svp_glass4.x > 0.001)
 			back = apply_nvg_bleach(scope_tc, back, svp_glass4.x, max(svp_glass4.y, 0.1));

@@ -1,2 +1,4 @@
 dist/
 /release/
+/devdocs/
+tools/__pycache__/

@@ -1,0 +1,19 @@
+// The installed SSS implementation owns every blur weight, kernel and setting.
+// This wrapper only routes captured weapon pixels through it before lens assembly.
+#include "common.h"
+#include "screenspace_common.h"
+#include "screenspace_dof.h"
+Texture2D scope_weapon_dof_motion;
+struct FilterVertex
+{
+    float4 position : SV_Position;
+    float2 uv : TEXCOORD0;
+};
+float4 main(FilterVertex input) : SV_Target
+{
+    float4 original = s_image.SampleLevel(smp_rtlinear, input.uv, 0);
+    if (scope_weapon_dof_motion.Load(int3(input.position.xy, 0)).z < .5)
+        return original;
+    float3 position = SSFX_get_position(input.uv, 0).xyz;
+    return float4(SSFX_DOF(input.uv, position, original.rgb), original.a);
+}

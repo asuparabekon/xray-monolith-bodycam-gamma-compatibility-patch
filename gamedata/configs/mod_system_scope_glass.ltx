@@ -1,12 +1,11 @@
-; Exact texture allowlist for opaque models\model materials authored as exterior
-; optic glass. An optional second value overrides the source texture.
-
-[scope_glass_materials]
-generic_pso_ocular = wpn\wpn_scope_pso_1m2-1_lens_diff
-
-; 3DSS 5.x transparent sights swap every [target_texture_scopes] texture to this shader while
-; aiming, the generic exterior lens glass above included. Glass stays glass under the swap, so
-; the PiP lens keeps its coated reflection and dirt over the exit-pupil vignette. Applies only
-; under true PiP (r__svpscope 2); stock 3DSS keeps its see-through glass.
+; Scope glass is found by geometry: a mesh that lies on its model's 3DSS eyepiece is drawn as PiP glass
+; (engine src/Layers/xrRender/scope_glass_eyepiece.h); tools/validation/scope_glass_eyepiece_check.py in the engine
+; repo lists every such mesh across an install. The mesh keeps its own material too, for when PiP is off.
+;
+; The shaders such a mesh may carry and still become glass, besides models\model: 3DSS 5.x transparent sights swap
+; their glass to models\transparent_hud while aiming, and some lenses ship with the weapon or the LFO glass shader.
+; Applies only under true PiP (r__svpscope 2); stock 3DSS keeps its see-through glass.
 [scope_glass_source_shaders]
 models\transparent_hud
+models\weapons
+models\lfo_glass_lens_weapons

@@ -1,0 +1,943 @@
+--[[ EDITS FROM VERDATIM AT switch_magnfier() LINE 74 16/03/2026 ]] 
+
+local settings = dup_table(magnifier_switch_mcm.defaults)
+local debug_menu_on = false -- shader_sights_debug; the MCM debug option still works
+
+-- shader_sights_debug (debug menu) turns this script's logging on and off.
+function set_debug(on) debug_menu_on = on == true end
+
+local function printdebug(str, ...)
+  if settings.debug or debug_menu_on then printf("[magnifier_switch] "..str, ...) end
+end
+
+local config_filename = [[items\settings\magnifier_switch_mappings.ltx]]
+local mcm_keybinds = ui_mcm and ui_mcm.key_hold and true
+local wpn_name
+local suppress_mwheel
+local mag_table, mag_table_inv
+local unique_mappings, unique_mappings_inv
+local magnifier_states = {}
+local hud_adjust_owner_id
+local pending_zoom_sync = {}
+local zoom_sync_revision = 0
+
+local MAGNIFIER_ON_BONE = "mag_on"
+local MAGNIFIER_OFF_BONE = "mag_off"
+local STATE_KEY = "magnifier_switch_bone_states"
+local ZOOM_INHERIT_KEY = "magnifier_inherit_zoom"
+local ZOOM_SYNC_NAMESPACE = "magnifier_switch_zoom_sync"
+local ZOOM_SYNC_EPSILON = 0.0001
+
+local function actor_owned_weapon(obj) return obj ~= nil and IsWeapon(obj) and z_3dss_shared.actor_owns(obj) end
+
+local function bone_exists(obj, bone)
+  return actor_owned_weapon(obj) and z_3dss_shared.has_bone(obj, bone)
+end
+
+
+-- attachment_safe: obj is a runtime HUD attachment returned by
+-- get_bone_target, not a game weapon object.
+local function set_bone(obj, bone, visible, recursive, hud_only, attachment_safe)
+  if recursive == nil then recursive = false end
+  if attachment_safe then
+    if not z_3dss_shared.has_bone(obj, bone) then return false end
+    return pcall(obj.set_bone_visible, obj, bone, visible, recursive)
+  end
+  if not bone_exists(obj, bone) then return false end
+  local ok = pcall(obj.set_bone_visible, obj, bone, visible, recursive, true)
+  if ok and not hud_only then
+    pcall(obj.set_bone_visible, obj, bone, visible, recursive, false)
+  end
+  return ok
+end
+
+local function compute_profiles(sec)
+
+  local off_section, on_section, current_state
+  if unique_mappings[sec] then
+    off_section, on_section, current_state = sec, unique_mappings[sec], 0
+  elseif unique_mappings_inv[sec] then
+    off_section, on_section, current_state = unique_mappings_inv[sec], sec, 1
+  else
+    local base_sec = ini_sys:r_string_ex(sec, "parent_section")
+    local scope_sec = base_sec and sec:sub(#base_sec + 2)
+    if scope_sec and mag_table[scope_sec] then
+      off_section = base_sec .. "_" .. scope_sec
+      on_section = base_sec .. "_" .. mag_table[scope_sec]
+      current_state = 0
+    elseif scope_sec and mag_table_inv[scope_sec] then
+      off_section = base_sec .. "_" .. mag_table_inv[scope_sec]
+      on_section = base_sec .. "_" .. scope_sec
+      current_state = 1
+    end
+  end
+
+  if not (off_section and on_section
+    and ini_sys:section_exist(off_section)
+    and ini_sys:section_exist(on_section))
+  then
+    return nil
+  end
+
+  return {
+    off_section = off_section,
+    on_section = on_section,
+    current_state = current_state,
+    key = off_section .. "|" .. on_section,
+  }
+end
+
+-- One result per section (false: none), read several times a frame; init() clears it
+-- with the mapping tables and a new ini_sys does too. Callers only read the result.
+-- The name stays: z_3dss_utlf_magnifier finds resolve_profiles as an upvalue.
+local resolved_profiles = z_3dss_shared.ini_cache()
+local function resolve_profiles(sec)
+  if not (sec and mag_table and mag_table_inv and unique_mappings and unique_mappings_inv) then return nil end
+  local resolved = resolved_profiles()
+  local profiles = resolved[sec]
+  if profiles == nil then
+    profiles = compute_profiles(sec) or false
+    resolved[sec] = profiles
+  end
+  return profiles or nil
+end
+
+local function state_record(wpn, profiles)
+  local id = wpn and wpn:id()
+  if not (id and profiles) then return nil end
+  local record = magnifier_states[id]
+  if type(record) ~= "table" or record.key ~= profiles.key then
+    record = { key = profiles.key, state = 1 }
+    magnifier_states[id] = record
+  end
+  return record
+end
+
+function get_state(wpn)
+  local profiles = wpn and resolve_profiles(wpn:section())
+  local record = state_record(wpn, profiles)
+  return record and record.state or nil
+end
+
+-- Hook for side modules (e.g. OWC) whose magnifier bones live on a runtime
+-- child. Returns target, attachment_safe. Default: the actor-owned weapon.
+function get_bone_target(wpn)
+  if bone_exists(wpn, MAGNIFIER_ON_BONE) and bone_exists(wpn, MAGNIFIER_OFF_BONE) then
+    return wpn, false
+  end
+  return nil, false
+end
+
+-- Hook for side modules that own the ADS HUD position themselves.
+-- Return handled, result. When handled, the magnifier gives up its
+-- hud_adjust claim. Default: not handled.
+function external_hud_profile(wpn)
+  return false
+end
+
+function is_bone_mode(wpn)
+  return wpn ~= nil
+    and resolve_profiles(wpn:section()) ~= nil
+    and get_bone_target(wpn) ~= nil
+end
+
+function get_effective_section(wpn)
+  if not is_bone_mode(wpn) then return wpn and wpn:section() or nil end
+  local profiles = resolve_profiles(wpn:section())
+  return get_state(wpn) == 0 and profiles.off_section or profiles.on_section
+end
+
+local function profiles_inherit_zoom(profiles)
+  return profiles
+    and (ini_sys:r_bool_ex(profiles.off_section, ZOOM_INHERIT_KEY, false)
+      or ini_sys:r_bool_ex(profiles.on_section, ZOOM_INHERIT_KEY, false))
+    or false
+end
+
+local function get_effective_zoom_section(wpn)
+  if not is_bone_mode(wpn) then return wpn and wpn:section() or nil, false end
+
+  local profiles = resolve_profiles(wpn:section())
+  if get_state(wpn) == 1 then return profiles.on_section, false end
+
+  local inherit_zoom = profiles_inherit_zoom(profiles)
+  return inherit_zoom and profiles.on_section or nil, not inherit_zoom
+end
+
+function get_effective_scope_zoom_factor(wpn)
+  local section, zoom_disabled = get_effective_zoom_section(wpn)
+  if zoom_disabled then return 0 end
+  return section and ini_sys:r_float_ex(section, "scope_zoom_factor") or nil
+end
+
+function get_effective_scope_dynamic_zoom(wpn)
+  local section = get_effective_zoom_section(wpn)
+  return section and ini_sys:r_bool_ex(section, "scope_dynamic_zoom", false) or false
+end
+
+function get_effective_scope_status(wpn)
+  local section, zoom_disabled = get_effective_zoom_section(wpn)
+  if zoom_disabled then return 0 end
+  return section and ini_sys:r_float_ex(section, "scope_status") or nil
+end
+
+function get_target_section(wpn, state)
+  local profiles = wpn and resolve_profiles(wpn:section())
+  if not profiles then return nil, nil end
+  local current = is_bone_mode(wpn) and get_state(wpn) or profiles.current_state
+  local target = state
+  if target ~= 0 and target ~= 1 then target = current == 1 and 0 or 1 end
+  return target == 0 and profiles.off_section or profiles.on_section, target
+end
+
+local function read_hud_vector(section, key, fallback_x, fallback_y, fallback_z)
+  local value = ini_sys:r_string_ex(section, key .. "_16x9") or ini_sys:r_string_ex(section, key)
+  if not value then return fallback_x or 0, fallback_y or 0, fallback_z or 0 end
+  local parts = str_explode(value, ",")
+  return tonumber(parts[1]) or 0, tonumber(parts[2]) or 0, tonumber(parts[3]) or 0
+end
+
+local function standard_hud_editor_open()
+  return ui_debug_wpn_hud and ui_debug_wpn_hud.GUI and ui_debug_wpn_hud.GUI:IsShown()
+end
+
+-- Is wpn the item in the actor's hands?
+local function in_hand(wpn)
+  local active = db.actor and db.actor:active_item()
+  return active ~= nil and wpn ~= nil and active:id() == wpn:id()
+end
+
+local function apply_effective_hud_profile(wpn, set_current_zoom)
+  if not (wpn and is_bone_mode(wpn)) then return false end
+
+  local handled, result = external_hud_profile(wpn)
+  if handled then
+    if hud_adjust_owner_id then
+      local owner_id = hud_adjust_owner_id
+      hud_adjust_owner_id = nil
+      hud_adjust_owner.release("magnifier", owner_id, false)
+    end
+    return result == true
+  end
+
+  if not (hud_adjust and not standard_hud_editor_open()) then return false end
+  -- HUD adjust is global: claimed for a gun in a slot (actor_item_to_slot), it would be on
+  -- while another item is in hand.
+  if not in_hand(wpn) then return false end
+  local effective = get_effective_section(wpn)
+  local hud_section = effective and ini_sys:r_string_ex(effective, "hud")
+  if not (hud_section and ini_sys:section_exist(hud_section)) then return false end
+  if not hud_adjust_owner.can_claim("magnifier", wpn, 10) then return false end
+
+  local offset_keys = {
+    [0] = { "hands_position", "hands_orientation" },
+    [1] = { "aim_hud_offset_pos", "aim_hud_offset_rot" },
+    [2] = { "gl_hud_offset_pos", "gl_hud_offset_rot" },
+    [4] = { "lowered_hud_offset_pos", "lowered_hud_offset_rot" },
+    [5] = { "base_hud_offset_pos", "base_hud_offset_rot" },
+    [6] = { "attach_base_hud_offset_pos", "attach_base_hud_offset_rot" },
+    [7] = { "attach_mount_hud_offset_pos", "attach_mount_hud_offset_rot" },
+  }
+  local tilt_active = weapon_cover_tilt and weapon_cover_tilt.is_tilt_enabled and weapon_cover_tilt.is_tilt_enabled()
+  for index, keys in pairs(offset_keys) do
+    if index ~= 0 or not tilt_active then
+      local px, py, pz = read_hud_vector(hud_section, keys[1])
+      local rx, ry, rz = read_hud_vector(hud_section, keys[2])
+      hud_adjust.set_vector(0, index, px, py, pz)
+      hud_adjust.set_vector(1, index, rx, ry, rz)
+    end
+  end
+
+  local item_px, item_py, item_pz = read_hud_vector(hud_section, "item_position")
+  local item_rx, item_ry, item_rz = read_hud_vector(hud_section, "item_orientation")
+  hud_adjust.set_vector(0, 12, item_px, item_py, item_pz)
+  hud_adjust.set_vector(1, 12, item_rx, item_ry, item_rz)
+
+  -- hud_adjust replaces the HUD section's fire and shell data while enabled.
+  local fire_px, fire_py, fire_pz = read_hud_vector(hud_section, "fire_point")
+  local fire_dx, fire_dy, fire_dz = read_hud_vector(hud_section, "fire_direction", 0, 0, 1)
+  local fire2_px, fire2_py, fire2_pz = read_hud_vector(hud_section, "fire_point2", fire_px, fire_py, fire_pz)
+  local shell_px, shell_py, shell_pz = read_hud_vector(hud_section, "shell_point")
+  hud_adjust.set_vector(0, 10, fire_px, fire_py, fire_pz)
+  hud_adjust.set_vector(1, 10, fire_dx, fire_dy, fire_dz)
+  hud_adjust.set_vector(0, 11, fire2_px, fire2_py, fire2_pz)
+  hud_adjust.set_vector(1, 11, shell_px, shell_py, shell_pz)
+
+  local aim_px, aim_py, aim_pz = read_hud_vector(hud_section, "aim_hud_offset_pos")
+  local aim_rx, aim_ry, aim_rz = read_hud_vector(hud_section, "aim_hud_offset_rot")
+  local alt_px, alt_py, alt_pz = read_hud_vector(hud_section, "aim_hud_offset_alt_pos", aim_px, aim_py, aim_pz)
+  local alt_rx, alt_ry, alt_rz = read_hud_vector(hud_section, "aim_hud_offset_alt_rot", aim_rx, aim_ry, aim_rz)
+  hud_adjust.set_vector(0, 3, alt_px, alt_py, alt_pz)
+  hud_adjust.set_vector(1, 3, alt_rx, alt_ry, alt_rz)
+  hud_adjust.set_vector(0, 8, aim_px, aim_py, aim_pz)
+  hud_adjust.set_vector(1, 8, aim_rx, aim_ry, aim_rz)
+  hud_adjust.set_vector(0, 9, alt_px, alt_py, alt_pz)
+  hud_adjust.set_vector(1, 9, alt_rx, alt_ry, alt_rz)
+
+  local zoom_factor = get_effective_scope_zoom_factor(wpn) or 0
+  hud_adjust.set_value("attach_scale", ini_sys:r_float_ex(hud_section, "attach_scale") or 1)
+  hud_adjust.set_value("scope_zoom_factor", zoom_factor)
+  hud_adjust.set_value("gl_zoom_factor", ini_sys:r_float_ex(effective, "gl_zoom_factor") or 0)
+  hud_adjust.set_value("scope_zoom_factor_alt", ini_sys:r_float_ex(effective, "scope_zoom_factor_alt") or 0)
+  hud_adjust.enabled(true)
+  hud_adjust_owner.claim("magnifier", wpn, 10)
+  hud_adjust_owner_id = wpn:id()
+
+  local c_wpn = wpn:cast_Weapon()
+  if set_current_zoom and c_wpn and c_wpn:IsZoomed() and c_wpn:GetZoomType() == 0 then
+    c_wpn:SetZoomFactor(zoom_factor)
+  end
+  return true
+end
+
+local function sync_external_zoom_cache(wpn, zoom_factor)
+  if not (zoomed_out_scope_draw and type(zoomed_out_scope_draw.saved_magnifications) == "table") then return end
+  zoomed_out_scope_draw.saved_magnifications[wpn:name()] = zoom_factor > 0 and zoom_factor or nil
+end
+
+local function clear_pending_zoom(wpn_or_id)
+  local id = type(wpn_or_id) == "number" and wpn_or_id or (wpn_or_id and wpn_or_id:id())
+  if not id then return end
+  pending_zoom_sync[id] = nil
+  if RemoveTimeEvent then RemoveTimeEvent(ZOOM_SYNC_NAMESPACE, tostring(id)) end
+end
+
+local function get_zoom_settle_delay(wpn)
+  local rotate_time = SYS_GetParam and tonumber(SYS_GetParam(2, wpn:section(), "zoom_rotate_time", 0)) or 0
+  return math.max(0, rotate_time or 0) + 0.03
+end
+
+local function reconcile_pending_zoom(id, revision, final_pass)
+  local pending = pending_zoom_sync[id]
+  if not (pending and pending.revision == revision) then return true end
+
+  local wpn = level.object_by_id(id)
+  local active = db.actor and db.actor:active_item()
+  if not wpn then
+    pending_zoom_sync[id] = nil
+    return true
+  end
+  if not (active and active:id() == id and is_bone_mode(wpn)) then return true end
+  if get_state(wpn) ~= pending.state then
+    pending_zoom_sync[id] = nil
+    return true
+  end
+
+  apply_effective_hud_profile(wpn, false)
+  local c_wpn = wpn:cast_Weapon()
+  if not (c_wpn and c_wpn:IsZoomed() and c_wpn:GetZoomType() == 0) then return true end
+
+  local current_zoom = c_wpn:GetZoomFactor()
+  if type(current_zoom) ~= "number" or math.abs(current_zoom - pending.zoom_factor) > ZOOM_SYNC_EPSILON then
+    c_wpn:SetZoomFactor(pending.zoom_factor)
+  end
+  sync_external_zoom_cache(wpn, pending.zoom_factor)
+  if final_pass and not pending.persistent then pending_zoom_sync[id] = nil end
+  return true
+end
+
+local function queue_pending_zoom(wpn, include_settle)
+  local id = wpn and wpn:id()
+  local pending = id and pending_zoom_sync[id]
+  if not pending then return false end
+  local revision = pending.revision
+
+  if not pending.next_tick_queued then
+    pending.next_tick_queued = true
+    nextTick(function()
+      local current = pending_zoom_sync[id]
+      if current and current.revision == revision then current.next_tick_queued = false end
+      reconcile_pending_zoom(id, revision, false)
+      return true
+    end, 1)
+  end
+
+  if include_settle then
+    if RemoveTimeEvent then RemoveTimeEvent(ZOOM_SYNC_NAMESPACE, tostring(id)) end
+    CreateTimeEvent(ZOOM_SYNC_NAMESPACE, tostring(id), get_zoom_settle_delay(wpn), function()
+      return reconcile_pending_zoom(id, revision, true)
+    end)
+  end
+  return true
+end
+
+local function begin_zoom_sync(wpn)
+  local id = wpn and wpn:id()
+  if not id then return end
+  local state = get_state(wpn)
+  local profiles = resolve_profiles(wpn:section())
+  zoom_sync_revision = zoom_sync_revision + 1
+  pending_zoom_sync[id] = {
+    revision = zoom_sync_revision,
+    state = state,
+    zoom_factor = get_effective_scope_zoom_factor(wpn) or 0,
+    persistent = state == 0 and not profiles_inherit_zoom(profiles),
+  }
+  sync_external_zoom_cache(wpn, pending_zoom_sync[id].zoom_factor)
+  reconcile_pending_zoom(id, zoom_sync_revision, false)
+  queue_pending_zoom(wpn, true)
+end
+
+local function enforce_effective_zoom(wpn, include_settle)
+  local id = wpn and wpn:id()
+  if not (id and is_bone_mode(wpn)) then return false end
+
+  local pending = pending_zoom_sync[id]
+  local profiles = resolve_profiles(wpn:section())
+  local needs_persistent_hold = get_state(wpn) == 0 and not profiles_inherit_zoom(profiles)
+  if not pending and needs_persistent_hold then
+    begin_zoom_sync(wpn)
+    return true
+  end
+  if not pending then return false end
+
+  reconcile_pending_zoom(id, pending.revision, false)
+  queue_pending_zoom(wpn, include_settle == true)
+  return true
+end
+
+local function release_effective_hud_profile(wpn)
+  if not hud_adjust_owner_id then return false end
+  local requested_id = type(wpn) == "number" and wpn or (wpn and wpn:id())
+  if requested_id and requested_id ~= hud_adjust_owner_id then return false end
+  local owner_id = hud_adjust_owner_id
+  hud_adjust_owner_id = nil
+  local disable_adjust = not standard_hud_editor_open()
+  -- Its zoom values go back to 0 before HUD adjust is turned off (ported Nov 25 from the
+  -- Verdatim-branch copy): only while the claim is still the magnifier's.
+  if disable_adjust and hud_adjust and hud_adjust_owner.owns("magnifier", owner_id) then
+    hud_adjust.set_value("scope_zoom_factor", 0)
+    hud_adjust.set_value("gl_zoom_factor", 0)
+    hud_adjust.set_value("scope_zoom_factor_alt", 0)
+  end
+  return hud_adjust_owner.release("magnifier", owner_id, disable_adjust)
+end
+
+-- The claim lives only while its weapon is in hand. HUD adjust is global: while it is on, the
+-- engine's UpdateUIScope deletes any other weapon's 2D scope window without rebuilding it
+-- (binoculars lose their overlay until they respawn on a save load) and UpdateZoomParams takes
+-- their zoom from the adjust slot (the magnifier's factor, 0 when OFF).
+local function release_unless_in_hand()
+  if not hud_adjust_owner_id then return false end
+  local active = db.actor and db.actor:active_item()
+  if active and active:id() == hud_adjust_owner_id then return false end
+  return release_effective_hud_profile(hud_adjust_owner_id)
+end
+
+function restore_effective_hud_profile(wpn)
+  return apply_effective_hud_profile(wpn, false)
+end
+
+local function refresh_profile_consumers(wpn)
+  if z_3d_scopes and z_3d_scopes.update_shader then
+    z_3d_scopes.update_shader(wpn)
+  end
+  if z_mark_switch and z_mark_switch.refresh_weapon then
+    z_mark_switch.refresh_weapon(wpn)
+  end
+  if z_3dss_lens_hider and z_3dss_lens_hider.sync_magnifier_lenses then
+    z_3dss_lens_hider.sync_magnifier_lenses(wpn)
+  end
+end
+
+-- Runs on every HUD update: is_bone_mode and get_state inlined, so the profiles and the
+-- (OWC-hooked) bone target are looked up once.
+local function sync_magnifier_bones(wpn, hud_only)
+  local profiles = wpn and resolve_profiles(wpn:section())
+  if not profiles then return false end
+  local target, attachment_safe = get_bone_target(wpn)
+  if not target then return false end
+
+  local record = state_record(wpn, profiles)
+  if record and record.state == 0 then
+    set_bone(target, MAGNIFIER_ON_BONE, false, true, hud_only, attachment_safe)
+    set_bone(target, MAGNIFIER_OFF_BONE, true, false, hud_only, attachment_safe)
+  else
+    set_bone(target, MAGNIFIER_OFF_BONE, false, false, hud_only, attachment_safe)
+    set_bone(target, MAGNIFIER_ON_BONE, true, false, hud_only, attachment_safe)
+  end
+  return true
+end
+
+class "MagnifierHudAttachHook" (CUIScriptWnd)
+
+function MagnifierHudAttachHook:__init() super()
+  self:Show(false)
+  self:Enable(false)
+end
+
+function MagnifierHudAttachHook:Update()
+  CUIScriptWnd.Update(self)
+  sync_magnifier_bones(db.actor and db.actor:active_item(), true)
+end
+
+local hud_attach_hook
+
+function on_hud_attach()
+  release_unless_in_hand()
+  local wpn = db.actor and db.actor:active_item()
+  if sync_magnifier_bones(wpn, true) then
+    apply_effective_hud_profile(wpn)
+    refresh_profile_consumers(wpn)
+    enforce_effective_zoom(wpn, true)
+  end
+
+  if not hud_attach_hook then
+    hud_attach_hook = MagnifierHudAttachHook()
+  end
+  return hud_attach_hook
+end
+
+local function sync_bone_mode(wpn, set_current_zoom)
+  if not sync_magnifier_bones(wpn) then return false end
+  apply_effective_hud_profile(wpn, set_current_zoom)
+  refresh_profile_consumers(wpn)
+  return true
+end
+
+local function set_state(wpn, profiles, state)
+  local record = state_record(wpn, profiles)
+  if not record then return false end
+  record.state = state == 0 and 0 or 1
+  return true
+end
+
+local function play_switch_sound(state)
+  if not (settings.switch_sound and db.actor) then return end
+  local sound_name = state == 1 and "interface\\magnifier_on" or "interface\\magnifier_off"
+  local snd = sound_object(sound_name)
+  if snd then snd:play(db.actor, 0, sound_object.s2d) end
+end
+
+function init()
+  resolved_profiles(true)
+  local ini = ini_file_ex(config_filename)
+  mag_table = ini:collect_section("magnifier_mappings") or {}
+  mag_table_inv = invert_table(mag_table)
+  unique_mappings = ini:collect_section("unique_mappings") or {}
+  unique_mappings_inv = invert_table(unique_mappings)
+end
+
+function check_ME_version(required)
+  local ver = (MODDED_EXES_VERSION or (get_modded_exes_version and get_modded_exes_version()) or 0)
+  return required <= ver
+end
+
+--state (to switch to): 0 (switch magnifier off), 1 (switch magnifier on), nil (switch current state)
+function get_new_section(sec, state)
+  local new_section = (not (state == 0) and unique_mappings[sec]) or (not (state == 1) and unique_mappings_inv[sec])
+  if new_section and ini_sys:section_exist(new_section) then
+    printdebug("get_new_section | unique mapping found for section %s: %s", sec, new_section)
+    return new_section
+  end
+
+  local base_sec = ini_sys:r_string_ex(sec, "parent_section")
+  local scope_sec = base_sec and sec:sub(#base_sec+2)
+  printdebug("get_new_section | sec: %s, base_sec: %s, scope_sec: %s", sec, base_sec, scope_sec)
+  if not scope_sec then return end
+
+  local new_scope = (not (state == 0) and mag_table[scope_sec]) or (not (state == 1) and mag_table_inv[scope_sec])
+  new_section = new_scope and (base_sec.."_"..new_scope)
+  if new_section and ini_sys:section_exist(new_section) then
+    printdebug("get_new_section | new section: %s", new_section)
+    return new_section
+  end
+end
+
+function cancel_show_anm(anm_table, obj, owner)
+  local owner_id = owner and owner:id()
+  local obj_name = obj and obj:name()
+  printdebug("cancel_show_anm | obj: %s, anm_name: %s", obj_name, anm_table.anm_name)
+
+  if (owner_id == AC_ID) and obj and (obj_name == wpn_name) and anm_table.anm_name:startswith("anm_show") then
+    anm_table.anm_name = "anm_idle"..anm_table.anm_name:sub(9)
+    obj:switch_state(0)
+  end
+end
+
+local ME_volume_mult = check_ME_version(20250819)
+function cancel_show_sound(alias, parent, result)
+  if parent and parent:id() == AC_ID and alias and alias:find("sndShow") then
+    if ME_volume_mult then
+      result.volume_mult = 0
+    else --me when older modded exes
+      result.section = "base_sounds"
+      result.line = "snd_draw"
+    end
+  end
+end
+
+-- The clone's fire mode is restored by z_3dss_fire_mode_bones' alife_clone_weapon wrapper.
+local function switch_section_fallback(wpn, sec, new_sec)
+  wpn = wpn or db.actor:active_item()
+  if not (wpn and wpn:cast_Weapon()) then return end
+
+  if wpn:weapon_in_grenade_mode() then return wpn:switch_state(9) end
+
+  sec = sec or wpn:section()
+  new_sec = new_sec or get_new_section(sec)
+  if not new_sec or (new_sec == sec) then return end
+
+  -- The clone goes back to the slot the weapon was drawn from (slots 1-3).
+  local active_slot = db.actor:active_slot()
+  local return_to_slot = active_slot >= 1 and active_slot <= 3 and db.actor:item_in_slot(active_slot) ~= nil
+  local keep_aim_toggled = (settings.keep_aim_toggle
+    and axr_main.weapon_is_zoomed and get_console():get_bool("wpn_aim_toggle"))
+
+  local wpn_mwg = wpn:weapon_is_grenadelauncher() and wpn:cast_WeaponMagazinedWGrenade()
+  local saved_gl_ammo
+  if wpn_mwg then --don't ask
+    wpn_mwg:SetGrenadeLauncherMode(true)
+    saved_gl_ammo = wpn_mwg:GetAmmoElapsed()
+    wpn_mwg:SetGrenadeLauncherMode(false)
+  end
+
+  local se_obj = alife_object(wpn:id())
+  local new_wpn = se_obj and alife_clone_weapon(se_obj, new_sec)
+
+  if new_wpn then
+    local new_id = new_wpn.id
+    wpn_name = new_wpn:name()
+    suppress_mwheel = true
+    printdebug("switch_magnifier | weapon successfully cloned: %s", wpn_name)
+
+    nextTick(function()
+      local obj = get_object_by_id(new_id)
+      if not (obj and obj:name() == wpn_name) then return true end
+
+      if saved_gl_ammo then
+        local mwg = obj:weapon_is_grenadelauncher() and obj:cast_WeaponMagazinedWGrenade()
+        if mwg then --don't ask (again)
+          mwg:SetGrenadeLauncherMode(true)
+          mwg:SetAmmoElapsed(saved_gl_ammo)
+          mwg:SetGrenadeLauncherMode(false)
+        end
+      end
+	  
+      if return_to_slot then
+        db.actor:move_to_slot(obj, active_slot)
+        nextTick(function() db.actor:activate_slot(active_slot) return true end, 2)
+      end
+
+      if keep_aim_toggled then
+        CreateTimeEvent("magnifier_switch", "keep_aim", 0.08, function()
+          level.press_action(bind_to_dik(key_bindings.kWPN_ZOOM))
+          printdebug("toggled aim")
+          return true
+        end)
+      end
+      return true
+    end, 2)
+
+    RegisterScriptCallback("actor_on_hud_animation_play", cancel_show_anm)
+    RegisterScriptCallback("on_before_play_hud_sound", cancel_show_sound)
+    CreateTimeEvent("magnifier_switch", "unregister_anm_cancel", 0.1, function()
+      printdebug("switch_magnifier | unregistering temp callbacks")
+      UnregisterScriptCallback("actor_on_hud_animation_play", cancel_show_anm)
+      UnregisterScriptCallback("on_before_play_hud_sound", cancel_show_sound)
+      wpn_name = nil
+      suppress_mwheel = false
+      return true
+    end)
+
+	  return new_wpn
+  end
+end
+
+function switch_magnifier(wpn, sec, new_sec, requested_state)
+  wpn = wpn or (db.actor and db.actor:active_item())
+  if not (wpn and wpn:cast_Weapon()) then return end
+  if wpn:weapon_in_grenade_mode() then return wpn:switch_state(9) end
+
+  sec = sec or wpn:section()
+  local profiles = resolve_profiles(sec)
+  if not profiles then return end
+
+  local target_state = requested_state
+  if target_state ~= 0 and target_state ~= 1 then
+    if new_sec == profiles.off_section then
+      target_state = 0
+    elseif new_sec == profiles.on_section then
+      target_state = 1
+    else
+      new_sec, target_state = get_target_section(wpn)
+    end
+  end
+  new_sec = new_sec or (target_state == 0 and profiles.off_section or profiles.on_section)
+
+  if not is_bone_mode(wpn) then
+    return switch_section_fallback(wpn, sec, new_sec)
+  end
+
+  -- Existing saves may still hold the old off-section. Migrate that item once so
+  -- the engine's native zoom configuration comes from the mapped on-section.
+  if profiles.current_state == 0 and target_state == 1 then
+    local old_id = wpn:id()
+    local replacement = switch_section_fallback(wpn, sec, profiles.on_section)
+    local replacement_id = replacement and replacement.id
+    if type(replacement_id) == "function" then
+      local ok, value = pcall(replacement_id, replacement)
+      replacement_id = ok and value or nil
+    end
+    if replacement_id then
+      magnifier_states[old_id] = nil
+      magnifier_states[replacement_id] = { key = profiles.key, state = 1 }
+      nextTick(function()
+        local obj = level.object_by_id(replacement_id)
+        if obj then sync_bone_mode(obj) end
+        return true
+      end, 3)
+    end
+    return replacement
+  end
+
+  if get_state(wpn) == target_state then
+    sync_bone_mode(wpn)
+    return wpn
+  end
+
+  set_state(wpn, profiles, target_state)
+  local inherit_zoom = profiles_inherit_zoom(profiles)
+  sync_bone_mode(wpn, not inherit_zoom)
+  if not inherit_zoom then begin_zoom_sync(wpn) end
+  play_switch_sound(target_state)
+  printdebug("switch_magnifier | bone mode section=%s effective=%s state=%s", sec, new_sec, target_state)
+  return wpn
+end
+
+local no_recursion = false
+function delay_aimmode_toggle()
+  no_recursion = true
+  local func_bind = bind_to_dik(key_bindings.kWPN_FUNC)
+  level.press_action(func_bind)
+  level.release_action(func_bind)
+  no_recursion = false
+end
+
+function on_before_key_press(key, bind, dis, flags)
+  if no_recursion then return end
+  if (key == settings.switch_bind) and actor_menu.is_hud_free() then
+    if not mcm_keybinds then return switch_magnifier() end
+    if not ui_mcm.get_mod_key(settings.modifier) then return end
+
+    local wpn = db.actor:active_item()
+    local sec = wpn and wpn:section()
+    local new_sec = wpn and get_target_section(wpn)
+    if not new_sec then return end
+
+    local allow_key = bind ~= key_bindings.kWPN_FUNC
+    flags.ret_value = allow_key
+
+    local mode = settings.press_type
+    if mode == 0 then
+      --return ui_mcm.simple_press("magnifier_switch_bind", key, switch_magnifier)
+      flags.ret_value = not switch_magnifier(wpn, sec, new_sec)
+      return
+    elseif mode == 1 then
+      if ui_mcm.double_tap("magnifier_switch_bind", key) then
+        flags.ret_value = not switch_magnifier(wpn, sec, new_sec)
+      end
+    end
+
+    if bind == key_bindings.kWPN_FUNC then
+      ui_mcm.simple_press("magnifier_switch_aimmode", key, delay_aimmode_toggle)
+    end
+  end
+end
+
+function on_key_hold(key)
+  if mcm_keybinds
+  and (settings.press_type == 2)
+  and (key == settings.switch_bind)
+  and actor_menu.is_hud_free()
+  and ui_mcm.get_mod_key(settings.modifier) then
+    if ui_mcm.key_hold("magnifier_switch_bind", key) then
+      switch_magnifier()
+    end
+  end
+end
+
+function on_mouse_wheel(dir, flags)
+  if suppress_mwheel then
+    flags.ret_value = false
+    return
+  end
+
+  if not actor_menu.is_hud_free() then return end
+
+  local wpn = db.actor:active_item()
+  local sec = wpn and wpn:section()
+  if not (sec and (not settings.mwheel_switch_ads_only or axr_main.weapon_is_zoomed)) then return end
+
+  if not settings.use_mousewheel then return end
+
+  dir = tonumber(dir)
+  if dir ~= 0 and dir ~= 1 then return end
+
+  local zoom_inverted = get_console():get_bool("mouse_wheel_invert_zoom")
+  local next_state = zoom_inverted and (1 - dir) or dir
+  local new_sec = wpn and get_target_section(wpn, next_state)
+  printdebug("on_mouse_wheel | zoom_inverted: %s, next_state: %s", zoom_inverted, next_state)
+  if new_sec then
+    flags.ret_value = false
+    switch_magnifier(wpn, sec, new_sec, next_state)
+  end
+end
+
+function on_option_change(mcm)
+  if mcm then
+    for k, v in pairs(magnifier_switch_mcm.defaults) do
+      settings[k] = magnifier_switch_mcm.get_config(k)
+      if settings[k] == nil then settings[k] = v end
+    end
+
+    printdebug("on_option_change | use_mousewheel: %s", tostring(settings.use_mousewheel))
+    UnregisterScriptCallback("on_before_key_press", on_before_key_press)
+    UnregisterScriptCallback("on_key_hold", on_key_hold)
+    UnregisterScriptCallback("on_mouse_wheel", on_mouse_wheel)
+    RegisterScriptCallback("on_before_key_press", on_before_key_press)
+    RegisterScriptCallback("on_key_hold", on_key_hold)
+    RegisterScriptCallback("on_mouse_wheel", on_mouse_wheel)
+  end
+end
+
+og_play_item_sound = itms_manager.play_item_sound
+itms_manager.play_item_sound = function(item, vol)
+  if settings.switch_sound and item and item:name() == wpn_name then
+    local snd = sound_object("interface\\magnifier_flip")
+    if snd then snd:play(db.actor, 0, sound_object.s2d) end
+    return
+  end
+  og_play_item_sound(item, vol)
+end
+
+--[[og_gpc = item_parts.get_parts_con
+item_parts.get_parts_con = function(obj, id, eval)
+  return og_gpc(obj, id, eval) or {}
+end]]
+
+local function actor_item_to_slot(obj)
+  -- A gun put in a slot that isn't in hand: its bones only, no HUD profile or zoom sync
+  -- (ported Nov 25 from the Verdatim-branch copy).
+  if not in_hand(obj) then
+    sync_magnifier_bones(obj)
+    return
+  end
+  sync_bone_mode(obj)
+  enforce_effective_zoom(obj, true)
+end
+
+local function actor_on_changed_slot(new_slot, new_obj, prev_slot, prev_obj)
+  -- Checks the actor's own hands, so an NPC's slot change can't release it wrongly.
+  release_unless_in_hand()
+  -- This callback is also emitted by NPC inventories.
+  if not actor_owned_weapon(new_obj) and not actor_owned_weapon(prev_obj) then return end
+  clear_pending_zoom(prev_obj)
+  release_effective_hud_profile(prev_obj)
+  if new_obj then
+    sync_bone_mode(new_obj)
+    enforce_effective_zoom(new_obj, true)
+  end
+end
+
+local function actor_on_hud_animation_play(_, obj)
+  sync_magnifier_bones(obj, true)
+  enforce_effective_zoom(obj, false)
+end
+
+local function actor_on_hud_animation_end(obj)
+  enforce_effective_zoom(obj, true)
+end
+
+local function actor_on_weapon_zoom_in(obj)
+  release_unless_in_hand()
+  if obj and is_bone_mode(obj) then
+    apply_effective_hud_profile(obj)
+    refresh_profile_consumers(obj)
+    enforce_effective_zoom(obj, true)
+  end
+end
+
+local function actor_on_weapon_zoom_type_changed(obj, _, current)
+  if current == 0 then enforce_effective_zoom(obj, true) end
+end
+
+local function save_state(m_data)
+  m_data[STATE_KEY] = magnifier_states
+end
+
+local function load_state(m_data)
+  -- Turn HUD adjust off too: with the claim dropped and adjust left on, nothing would ever
+  -- turn it off.
+  if hud_adjust_owner_id then
+    hud_adjust_owner.release("magnifier", hud_adjust_owner_id, not standard_hud_editor_open())
+  end
+  magnifier_states = type(m_data[STATE_KEY]) == "table" and m_data[STATE_KEY] or {}
+  hud_adjust_owner_id = nil
+  pending_zoom_sync = {}
+  zoom_sync_revision = 0
+end
+
+local function server_entity_on_unregister(se_obj)
+  if not se_obj then return end
+  clear_pending_zoom(se_obj.id)
+  magnifier_states[se_obj.id] = nil
+  if hud_adjust_owner_id == se_obj.id then
+    release_effective_hud_profile(se_obj.id)
+  end
+end
+
+local function actor_on_first_update()
+  local wpn = db.actor and db.actor:active_item()
+  if wpn then
+    sync_bone_mode(wpn)
+    enforce_effective_zoom(wpn, true)
+  end
+end
+
+function on_game_start()
+  init()
+  --RegisterScriptCallback("on_before_key_press", on_before_key_press)
+  --RegisterScriptCallback("on_key_hold", on_key_hold)
+  --RegisterScriptCallback("on_mouse_wheel", on_mouse_wheel)
+  RegisterScriptCallback("on_option_change", on_option_change)
+  RegisterScriptCallback("actor_item_to_slot", actor_item_to_slot)
+  RegisterScriptCallback("actor_on_changed_slot", actor_on_changed_slot)
+  RegisterScriptCallback("actor_on_weapon_zoom_in", actor_on_weapon_zoom_in)
+  RegisterScriptCallback("actor_on_weapon_zoom_type_changed", actor_on_weapon_zoom_type_changed)
+  RegisterScriptCallback("actor_on_hud_animation_end", actor_on_hud_animation_end)
+  RegisterScriptCallback("actor_on_first_update", actor_on_first_update)
+  if animation_common then
+    animation_common.add_anim_mutator(actor_on_hud_animation_play, 1200)
+  else
+    RegisterScriptCallback("actor_on_hud_animation_play", actor_on_hud_animation_play)
+  end
+  RegisterScriptCallback("save_state", save_state)
+  RegisterScriptCallback("load_state", load_state)
+  RegisterScriptCallback("server_entity_on_unregister", server_entity_on_unregister)
+  on_option_change(mcm_keybinds)
+
+  if ish_toggle_scope and ish_toggle_scope_mcm then
+    function ts_okr_patch(key)
+      if key == ish_toggle_scope_mcm.KEY_TOGGLE_SCOPE then
+        local wpn = db.actor:active_item()
+        if wpn and get_new_section(wpn:section()) then return end
+        ish_toggle_scope.ishy_on_key_release(key)
+      end
+    end
+
+    UnregisterScriptCallback("on_key_release", ish_toggle_scope.ishy_on_key_release)
+    RegisterScriptCallback("on_key_release", ts_okr_patch)
+  end
+end
+
+function bind_dummy(obj)
+  local sec = obj and obj:section()
+  if not sec then return end
+
+  local replace_sec = ini_sys:r_string_ex(sec, "replace_section") or mag_table[sec] or mag_table_inv[sec]
+  if replace_sec and ini_sys:section_exist(replace_sec) then
+    alife_create_item(replace_sec, db.actor)
+  end
+  alife_release(obj)
+end

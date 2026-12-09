@@ -27,20 +27,38 @@ scope_glass_deferred_vertex scope_glass_deferred_main(v_model v)
  return o;
 }
 #ifdef SKIN_NONE
-scope_glass_deferred_vertex main(v_model v){return scope_glass_deferred_main(v);}
+scope_glass_deferred_vertex main(v_model v)
+{
+ return scope_glass_deferred_main(v);
+}
 #endif
 #ifdef SKIN_0
-scope_glass_deferred_vertex main(v_model_skinned_0 v){return scope_glass_deferred_main(skinning_0(v));}
+scope_glass_deferred_vertex main(v_model_skinned_0 v)
+{
+ return scope_glass_deferred_main(skinning_0(v));
+}
 #endif
 #ifdef SKIN_1
-scope_glass_deferred_vertex main(v_model_skinned_1 v){return scope_glass_deferred_main(skinning_1(v));}
+scope_glass_deferred_vertex main(v_model_skinned_1 v)
+{
+ return scope_glass_deferred_main(skinning_1(v));
+}
 #endif
 #ifdef SKIN_2
-scope_glass_deferred_vertex main(v_model_skinned_2 v){return scope_glass_deferred_main(skinning_2(v));}
+scope_glass_deferred_vertex main(v_model_skinned_2 v)
+{
+ return scope_glass_deferred_main(skinning_2(v));
+}
 #endif
 #ifdef SKIN_3
-scope_glass_deferred_vertex main(v_model_skinned_3 v){return scope_glass_deferred_main(skinning_3(v));}
+scope_glass_deferred_vertex main(v_model_skinned_3 v)
+{
+ return scope_glass_deferred_main(skinning_3(v));
+}
 #endif
 #ifdef SKIN_4
-scope_glass_deferred_vertex main(v_model_skinned_4 v){return scope_glass_deferred_main(skinning_4(v));}
+scope_glass_deferred_vertex main(v_model_skinned_4 v)
+{
+ return scope_glass_deferred_main(skinning_4(v));
+}
 #endif

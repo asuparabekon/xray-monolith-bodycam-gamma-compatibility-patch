@@ -1,0 +1,71 @@
+-- These controls operate the equipped sight, independently of reticle editing.
+local function row(label, label_width)
+	ImGui.Text(label)
+	ImGui.SameLine(label_width)
+	ImGui.SetNextItemWidth(-1)
+end
+
+local function power(value)
+	return string.format("%.2fx", value)
+end
+
+function draw(item, label_width)
+	if not (item and IsWeapon(item)) then
+		return
+	end
+	local weapon = item:cast_Weapon()
+	if not weapon then
+		return
+	end
+	local info = z_mark_switch.parse_parameters(item)
+	local count = z_mark_switch.get(info, "ms_count", 1)
+	local current = z_mark_switch.get(info, "ms_current", 0)
+	row("Mark", label_width)
+	if count > 1 then
+		if ImGui.BeginCombo("##scope_mark", "Mark " .. (current + 1), 0) then
+			for mark = 0, count - 1 do
+				if ImGui.Selectable("Mark " .. (mark + 1), mark == current, 0, vector2():set(0, 0)) then
+					z_mark_switch.select_mark(item, mark)
+				end
+			end
+			ImGui.EndCombo()
+		end
+	else
+		ImGui.TextDisabled("Mark 1 (fixed)")
+	end
+
+	-- Read the active scope afresh: wheel input, side aim and profile changes
+	-- must never leave a second editor-owned zoom value behind.
+	local zoom = weapon:GetScopeZoomControls()
+	if not zoom.available then
+		return
+	end
+	row("Scope zoom", label_width)
+	if not zoom.adjustable then
+		ImGui.TextDisabled(power(zoom.current) .. " (fixed)")
+		return
+	end
+	ImGui.BeginDisabled(not zoom.active)
+	if zoom.count > 0 then
+		if ImGui.BeginCombo("##scope_zoom", power(zoom.current), 0) then
+			for i = 0, zoom.count - 1 do
+				local value = zoom:stop(i)
+				local selected = math.abs(zoom.current - value) < 0.001
+				if ImGui.Selectable(power(value), selected, 0, vector2():set(0, 0)) and not selected then
+					weapon:SetScopeMagnification(value)
+				end
+			end
+			ImGui.EndCombo()
+		end
+	else
+		local edited, value = ImGui.SliderFloat("##scope_zoom", zoom.current,
+			zoom.minimum, zoom.maximum, "%.2fx", ImGuiSliderFlags.AlwaysClamp)
+		if edited then
+			weapon:SetScopeMagnification(value)
+		end
+	end
+	ImGui.EndDisabled()
+	if not zoom.active then
+		ImGui.TextDisabled("Aim or enable Hold aim to adjust scope zoom")
+	end
+end
