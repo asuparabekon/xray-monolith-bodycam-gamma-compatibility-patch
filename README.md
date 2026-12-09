@@ -11,6 +11,11 @@ Built for **3D Shader Scopes for GAMMA 5.05** (also compatible with 5.03+) and *
 fusion outlines, thermal battery and off screen, thermal reflex passthrough and Mark Switch dot offset all
 keep working under PiP.
 
+## What's new in 2.1.1
+
+- **Magnifier dot fix.** A magnifier with no hybrid entry (for example the AR15 Viper's EXPS3 + FTC) showed the
+  PiP image without its sight's dot. The lens now stays hidden at ADS as in 3DSS, so the dot is back.
+
 ## What's new in 2.1
 
 - **Realistic gun smokes.** Optional volumetric muzzle puffs and ejection-port wisps, with separate suppressed muzzle smoke. Enabled by default in the installer.

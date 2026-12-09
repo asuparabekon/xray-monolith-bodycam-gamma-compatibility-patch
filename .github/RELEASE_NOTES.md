@@ -16,4 +16,6 @@ spatialisation, and script performance patches. Reticles also work with PiP off.
 
 The reticle glow is untested on HDR10.
 
+2.1.1: magnifiers with no hybrid entry (for example the AR15 Viper's EXPS3 + FTC) show their sight's dot again.
+
 `SHA256SUMS.txt` has the archive checksum.
