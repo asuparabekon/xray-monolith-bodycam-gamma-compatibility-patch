@@ -69,7 +69,9 @@ local function release_previous(id, bone)
     end
 end
 
--- 3DSS hides a flipped-in magnifier's lens at ADS so stock 3DSS sees through it; the glass draws there instead.
+-- 3DSS hides a flipped-in magnifier's lens at ADS so stock 3DSS sees through it; the glass draws there instead,
+-- but only on a hybrid magnifier: its sight's dot is drawn into the PiP image. Any other magnifier keeps 3DSS's
+-- rule, since the glass path drops the late 1x dot it relies on.
 local MAGNIFIER_BONE = "mag_lens"
 local upstream_sync
 local magnifier_id, magnifier_enabled
@@ -79,9 +81,17 @@ local function set_hud_bone(obj, bone, visible)
     obj:set_bone_visible(bone, visible, true, false)
 end
 
+-- The accepted PiP optic of this weapon is a hybrid (svp_hybrid_reflex).
+local function hybrid_magnifier(obj)
+    local current = rawget(_G, "svp_current_optic_profile")
+    local ok, profile = pcall(current)
+    return ok and profile.valid and profile.weapon_id == obj:id() and profile.hybrid_reflex == true
+end
+
 local function own_magnifier(obj)
     local active = active_item()
     return active and active:id() == obj:id() and obj:is_physical_scope_glass_bone(MAGNIFIER_BONE) and enabled()
+        and hybrid_magnifier(obj)
 end
 
 -- Runs right after 3DSS applied its rule, so the bone's visibility is still the upstream request.
@@ -108,12 +118,14 @@ function actor_on_update()
     end
     local active = active_item()
     if upstream_sync and active then
-        -- A feature or thermal change while ADS is held brings no 3DSS callback; ask 3DSS to apply its rule again.
-        local on = enabled()
-        if on ~= magnifier_enabled and active:is_physical_scope_glass_bone(MAGNIFIER_BONE) then
-            hider.sync_magnifier_lenses(active)
+        -- A feature, thermal or optic change while ADS is held brings no 3DSS callback; ask 3DSS to apply its rule again.
+        if active:is_physical_scope_glass_bone(MAGNIFIER_BONE) then
+            local on = enabled() and hybrid_magnifier(active)
+            if on ~= magnifier_enabled then
+                hider.sync_magnifier_lenses(active)
+            end
+            magnifier_enabled = on
         end
-        magnifier_enabled = on
     end
     local obj = active_item()
     local bone = glass_bone(obj)
