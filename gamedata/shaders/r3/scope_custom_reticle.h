@@ -361,6 +361,14 @@ float4 scope_bitmap_reticle(Scope S, float transmission) {
 		mark_texture = rgba_blend(float4(black, mark_texture.r), float4(RETICLE_COLOR, mark_texture.g));
 	}
 	
+	// Flattened: the reticle as its own type composed it, in the one colour sent with the type (the sight's
+	// s3ds_reticle_flatten_colors, picked with the mark switch key).
+	if (RETICLE_FLATTEN)
+	{
+		mark_texture = float4(FLATTEN_COLOR, mark_texture.a);
+		giperon_sfp = float4(FLATTEN_COLOR, giperon_sfp.a);
+	}
+	
 	if (!SETTING(SETTINGS, ST_SEE_THROUGH))
 	{
 		mark_texture.rgb *= zoomRotateFactor();

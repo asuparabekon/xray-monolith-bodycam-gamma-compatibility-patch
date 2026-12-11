@@ -32,7 +32,7 @@ SmokeVertex main(float4 position : POSITION, float2 uv : TEXCOORD0, float4 color
     o.world = mul(m_W, position);
     o.uv = uv;
     o.color = unpack_D3DCOLOR(color);
-    o.fog = saturate(calc_fogging(position));
+    o.fog = saturate(calc_fogging(float4(o.world, 1)));
     float3 ray = normalize(o.world - eye_position);
     float forward = saturate(dot(ray, -L_sun_dir_w));
     o.sun = L_sun_color * bus_engine_sun_los.x * (0.55 + 1.65 * forward * forward);

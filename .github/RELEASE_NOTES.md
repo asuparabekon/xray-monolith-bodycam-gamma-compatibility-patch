@@ -5,7 +5,7 @@ G.A.M.M.A. compatibility for the Bodycam engine. Built for **3D Shader Scopes fo
 
 Install the attached ZIP with MO2's **Install a new mod from an archive** (not GitHub's source archives).
 MO2 runs the FOMOD installer so you can tick the mods and features you use. Install the matching Bodycam
-engine (v0.4) first, let this mod win the conflicts listed in the README, and disable the old 3DSS PiP, Better Beef
+engine (v0.4.1) first, let this mod win the conflicts listed in the README, and disable the old 3DSS PiP, Better Beef
 NVG PiP, and Bodycam / PiP Grass Optimisation patches. Clear `Anomaly/appdata/shaders_cache` with the game
 closed.
 
@@ -16,6 +16,7 @@ spatialisation, and script performance patches. Reticles also work with PiP off.
 
 The reticle glow is untested on HDR10.
 
-2.1.1: magnifiers with no hybrid entry (for example the AR15 Viper's EXPS3 + FTC) show their sight's dot again.
+2.2: rebuilt on G.A.M.M.A. 0.9.5.1, 3DSS 5.05 flatten colours on PiP reticles, an optional Stealth Overhaul
+v2.31 NVG fix, the DLSS preset option, and gun smoke fixes. See the README's What's new.
 
 `SHA256SUMS.txt` has the archive checksum.

@@ -1,5 +1,4 @@
 #include "common.h"
-#include "scope_reference_particle_transfer.h"
 
 Texture3D<float> s_gun_smoke_density;
 
@@ -27,14 +26,11 @@ float4 main(float2 uv : TEXCOORD0, float3 world : TEXCOORD1, float3 diffuse : TE
     float entry = mid - chord;
     float exitPoint = mid + chord;
 
-    // The Reference pass owns another depth target. Its hardware depth test
-    // remains valid there, while the main pass can shorten the ray at geometry.
-    if (scope_reference_particle_transfer.x < 0.5) {
-        float sceneZ = gbuffer_load_data(position.xy * screen_res.zw, position.xy).P.z;
-        float viewZ = mul(m_V, float4(world, 1)).z;
-        if (sceneZ > 0.001)
-            exitPoint = min(exitPoint, (sceneZ - viewZ) / max(radius * dot(ray, m_V[2].xyz), 1.e-5));
-    }
+    // The ray ends at the geometry behind the particle.
+    float sceneZ = gbuffer_load_data(position.xy * screen_res.zw, position.xy).P.z;
+    float viewZ = mul(m_V, float4(world, 1)).z;
+    if (sceneZ > 0.001)
+        exitPoint = min(exitPoint, (sceneZ - viewZ) / max(radius * dot(ray, m_V[2].xyz), 1.e-5));
     float ds = (exitPoint - entry) / 12;
     clip(ds - 1.e-5);
 
@@ -65,5 +61,5 @@ float4 main(float2 uv : TEXCOORD0, float3 world : TEXCOORD1, float3 diffuse : TE
     }
     float opacity = 1 - exp(-3.2 * ds * color.a * tau);
     float3 scattered = diffuse + sun * (litMass / max(tau, 1.e-5));
-    return scope_reference_particle(float4(0.82 * scattered, opacity * fog * fog));
+    return float4(0.82 * scattered, opacity * fog * fog);
 }

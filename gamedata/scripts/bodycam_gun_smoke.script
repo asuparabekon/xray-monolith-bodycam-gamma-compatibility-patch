@@ -1,11 +1,12 @@
--- Muzzle and ejection-port smoke for the actor's weapon, placed from the weapon's own HUD data.
+-- Muzzle and ejection-port smoke for the actor's weapon, placed from the weapon's own HUD data in first person
+-- and from its world model in any other camera.
 local active = {}
 local ejecting
 
-local function puff(name, position, direction)
+local function puff(name, position, direction, hud)
     local fx = particles_object("bodycam\\" .. name)
     if direction then fx:set_direction(direction) end
-    fx:play_at_pos(position, true)
+    fx:play_at_pos(position, hud)
     active[#active + 1] = fx
 end
 
@@ -16,9 +17,14 @@ local function fired(_, gun)
     if not weapon then return end
     local muzzle = weapon:get_CurrentFirePoint()
     local effect = weapon:IsSilencerAttached() and "muzzle_puff_suppressed" or "muzzle_puff"
+    -- The engine's own choice for weapon effects: HUD view only from the first-eye camera.
+    if level.get_active_cam() ~= 0 then
+        puff(effect, muzzle, gun:direction(), false)
+        return
+    end
     local body = gun:bone_id("wpn_body", true)
     local receiver = body ~= 65535 and gun:bone_transform(body, true)
-    puff(effect, muzzle, receiver and receiver.k or device().cam_dir)
+    puff(effect, muzzle, receiver and receiver.k or device().cam_dir, true)
     if not receiver then return end
 
     local hud = ini_sys:r_string_ex(gun:section(), "hud")
@@ -32,7 +38,7 @@ local function fired(_, gun)
         local side = vector():sub(port, receiver.c):dotproduct(receiver.i)
         -- A centred or parked animated case is not a usable ejection-side marker.
         if math.abs(side) >= 0.008 and math.abs(side) <= 0.08 and port:distance_to(muzzle) <= 1 then
-            puff("port_wisp", port, vector():set(receiver.i):mul(side < 0 and -1 or 1))
+            puff("port_wisp", port, vector():set(receiver.i):mul(side < 0 and -1 or 1), true)
         end
     end
     -- Animated brass rides the model's casing bone, or the shell bone itself; a static shell bone never
@@ -65,7 +71,7 @@ local function update()
     end
     local moved = lateral - ejecting.start
     if math.abs(moved) > 0.03 and math.abs(lateral) < 0.6 then
-        puff("port_wisp", brass, vector():set(receiver.i):mul(moved < 0 and -1 or 1))
+        puff("port_wisp", brass, vector():set(receiver.i):mul(moved < 0 and -1 or 1), true)
         ejecting = nil
     end
 end

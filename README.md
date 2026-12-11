@@ -11,6 +11,24 @@ Built for **3D Shader Scopes for GAMMA 5.05** (also compatible with 5.03+) and *
 fusion outlines, thermal battery and off screen, thermal reflex passthrough and Mark Switch dot offset all
 keep working under PiP.
 
+## What's new in 2.2
+
+- **GAMMA 0.9.5.1.** Footstep sounds, Camera Reanimation, Lower Weapon Sprint, Doom-like weapon inspection
+  and actor effects are rebuilt on the 0.9.5.1 files, with every upstream change and our changes kept.
+- **3DSS 5.05 flatten colours.** The Mark Switch key now changes the colour of PiP bitmap reticles too.
+- **Stealth Overhaul v2.31.** A new, default-off installer option brings its night vision script back with
+  fixes: a delayed NVG assignment finds the right NPC after it dies, despawns or its id is reused. Tick it
+  only if you use v2.31; stock G.A.M.M.A.'s Stealth Overhaul has no such script.
+- **DLSS preset.** The options menu has the engine's DLSS preset selector.
+- **Gun smoke fixes.**
+  - Puffs no longer fade out at arm's length far from the map centre.
+  - In third-person cameras the muzzle puff comes from the world model, not the hidden first-person pose.
+  - A surface between the puff's front and its centre no longer cuts it off.
+- **Reference lens.** The lens tint reacts to the scene's exposure, and the Boomsticks particle shader
+  copy is gone: the engine now takes every later scope draw into the Reference image itself.
+
+Update together with the Bodycam v0.4.1 core.
+
 ## What's new in 2.1.1
 
 - **Magnifier dot fix.** A magnifier with no hybrid entry (for example the AR15 Viper's EXPS3 + FTC) showed the
@@ -70,8 +88,8 @@ Update together with the Bodycam v0.4 core. Reticle atlases from 2.0.x do not lo
    `Anomaly\db\mods`.
 2. Install this zip as a mod named **Bodycam GAMMA Patch**. MO2 runs its installer:
    - **Mods you use:** untick every listed mod you have disabled. Those options are our modified copies
-     of that mod's files, and installing one without the mod brings its script back on its own. All are
-     ticked for a stock G.A.M.M.A. setup.
+     of that mod's files, and installing one without the mod brings its script back on its own. All but
+     Stealth Overhaul v2.31 are ticked for a stock G.A.M.M.A. setup.
    - **Features:** Realistic gun smokes, grass optimisation, and Bodycam's ADS zoom, which turns the free zoom mods off.
      Untick the zoom option to keep GAMMA Free Zoom v3, Kute's Free Zoom Rewrite or the ADS Reload Fix.
    - Rerun the installer (Reinstall in MO2) after enabling or disabling one of the listed mods.
@@ -118,10 +136,10 @@ This does not change the weapon's existing muzzle flash or other mods' particle 
 | Sprint lowering | `lower_weapon_sprint.script` | Lower Weapon Sprint (3DSS for GAMMA copy): an idle weapon lowers in the sprint notification itself, so Bodycam's sprint start holds the lowering on that frame instead of playing the sprint entry clip first. A busy weapon still lowers when its animation ends |
 | Landing animations | `liz_inertia_expanded.script`, `liz_inertia_expanded_mcm.script`, `camera_reanim_project.script`, `bodycam_landing.script` | Weapon Inertia Expanded, Camera Reanimation INERTIA (G.A.M.M.A. fixes copy): with Bodycam Movement Physics on in Classic, the hands and camera landing grow with the impact speed (none at 2 m/s, full at 8 m/s), so a stepped-down ledge plays none. Off, they play as before |
 | PiP scope glass | `pip_physical_glass.script` | 3D Shader Scopes for GAMMA 5.05 (5.03+) lens hider: with PiP scope effects on (`g_svp_scope_effects`, `r__svpscope`, `r__scope_glass`, no thermal), the scope and flipped-in magnifier glass it hides stays visible and is drawn as PiP glass instead |
+| Stealth Overhaul v2.31 NVG (optional, off) | `stealth_nvg.script` | v2.31's night vision script with a storage check and a by-id reacquire, so a delayed NVG assignment never lands on a dead, despawned or reused NPC |
 | Magnifier HUD | `bodycam_magnifier_hud.script` | Releases 3DSS's magnifier HUD override once its weapon is put away, without touching other owners |
 | ADS lock | `mod_system_zzzzzzzzzz_gamma_patch_ads_lock.ltx` | Aimed weapons stay on the sight: no strafe tilt, no drift while firing, no turn lag for mid and low inertia weapons, no walk bob. Hip fire and weapons that set these values themselves are unchanged |
 | Weapon sprint sounds | `mod_system_zzzzzzzzzz_gamma_patch_sprint_sound_fixes.ltx`, `sounds/gamma_patch/sprint/` | Short sprint rattles for the Grot, MP5, MP7, XM4 and SVD variants whose long rattle lingers after an interrupted sprint; no sprint-start sound on the Grot; Grot and MP5A3 walk animations at 0.8 speed |
-| Boomsticks particles | `particletgz.ps` | Boomsticks and Sharpsticks |
 | Core script copies | `callbacks_gameobject.script`, `_g_patches.script`, `options_*` and the other core scripts and texts it carries as exact copies | G.A.M.M.A. keeps older Monolith copies of these loose in `Anomaly\gamedata`, which win over the core package; Tactical Compass also ships an older `axr_main.script`, so the patch carries the core copy, which includes Tactical Compass's `actor_map_location_added` callback |
 | Vector reticles | `reticle_atlas_reflex.h`, the reticle textures, `z_3d_scopes_reticle_glow_mcm.script`, `z_3d_scopes_reticle_editor.script`, `ui_st_3d_scopes_reticle_glow.xml`; the atlas decoder headers `reticle_atlas.h` and `reticle_vector.h` come from the Bodycam engine core gamedata | See below |
 | PiP data for GAMMA weapons | `mod_pip_objective_offsets_gamma_patch.ltx`, `mod_pip_optic_physical_specs_gamma_patch.ltx` | Objective offsets and optic records for the FM Garand scopes |

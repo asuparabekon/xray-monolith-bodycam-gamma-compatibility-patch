@@ -16,27 +16,27 @@ The hashes below are the first 16 hexadecimal characters of SHA256 for the files
 | `gamedata/sounds/gamma_patch/sprint/smg_short.ogg` | `6e49847588772826` | new in the bodycam fork (weapon sprint sound fixes) |
 | `gamedata/configs/mod_system_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz_pip_3dss_contract.ltx` | `4c6eccb6a625f3f0` | PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (identical) |
 | `gamedata/configs/text/eng/ui_lua_fatal_window.xml` | `048bd0eb91b0c696` | Bodycam core gamedata (identical) |
-| `gamedata/configs/text/eng/ui_mm_modded_exes.xml` | `5adef8ac0d9d5f38` | Bodycam core gamedata (identical) |
+| `gamedata/configs/text/eng/ui_mm_modded_exes.xml` | `d27822637c394e51` | Bodycam core gamedata (identical) |
 | `gamedata/configs/text/eng/ui_st_3d_scopes_reticle_glow.xml` | `c1c55e79cd5f068b` | new in the bodycam fork |
 | `gamedata/configs/text/rus/ui_lua_fatal_window.xml` | `b30210565c617b9b` | Bodycam core gamedata (identical) |
-| `gamedata/configs/text/rus/ui_mm_modded_exes.xml` | `7ad585c08fbe3f37` | Bodycam core gamedata (identical) |
+| `gamedata/configs/text/rus/ui_mm_modded_exes.xml` | `27c1d65e4fe9f01b` | Bodycam core gamedata (identical) |
 | `gamedata/configs/unlocalizers/unlocalizer_modded_exes_item_weapon.ltx` | `78b04455aa15c4f7` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/_g_patches.script` | `e9c3d1a9d1959578` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/_imgui_groups.script` | `d7adfcc945f43289` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/aaa_sound_object_patch.script` | `b3bbad104fb88626` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/aaaa_script_fixes_mp.script` | `82d41cc17cf30b3f` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/axr_main.script` | `bc0adc2bb69edb2b` | Bodycam core gamedata (identical); Anomaly 1.5.x axr_main (Alundaio) with Monolith callback ordering (Kutez) and Tactical Compass's (explorerbee) `actor_map_location_added` callback entry |
-| `gamedata/scripts/actor_effects.script` | `9c21b8af780abcef` | GAMMA 3D PDA and Headlamp Animations (modified); GAMMA script performance overrides (modified) |
+| `gamedata/scripts/actor_effects.script` | `fc4d7d3732a40b85` | GAMMA 3D PDA and Headlamp Animations (modified); GAMMA script performance overrides (modified); rebased on the G.A.M.M.A. 0.9.5.1 copy |
 | `gamedata/scripts/svu_custom_inspects.script` | `c10c4739b02b6076` | SVU Reanimation & Remodel (BarryBogs); right-click cancels only its own inspect |
-| `gamedata/scripts/grok_doom_weapons_inspect.script` | `7557e3e217a6bfec` | Doom-like weapon inspection (Grokitach); the first-draw inspect starts only after the draw has finished |
+| `gamedata/scripts/grok_doom_weapons_inspect.script` | `d45e6c2f1c6c087a` | Doom-like weapon inspection (Grokitach), G.A.M.M.A. 0.9.5.1 copy (modified); the first-draw inspect starts only after the draw has finished |
 | `gamedata/scripts/ver_fast_pistol_swap.script` | `c3a327eb7e789737` | Fast Pistol Swap (Verdatim); a draw timed to its own scripted sound keeps its speed |
 | `gamedata/scripts/vks_custom.script` | `d5fa8a4790dfe591` | VSSK Reanimation (BarryBogs), Winchester 1892 (billwa) copy; right-click cancels only its own inspect |
 | `gamedata/scripts/bodycam_landing.script` | `ae3b7fb35893d51d` | new in the bodycam fork (landing scale shared by the two landing scripts) |
 | `gamedata/scripts/liz_inertia_expanded_mcm.script` | `2c2d2ccfeb84ce9e` | Weapon Inertia Expanded (lizzardman); the ignored "crouch jitter blocked by aim" option removed (aiming always blocks it) |
-| `gamedata/scripts/lower_weapon_sprint.script` | `822daa5a4b051c62` | Lower Weapon Sprint (Skieppy, Spaicrab; 3DSS for GAMMA 5.03 copy); lowers an idle weapon in the sprint notification |
+| `gamedata/scripts/lower_weapon_sprint.script` | `19bd9758f212326c` | Lower Weapon Sprint (Skieppy, Spaicrab), G.A.M.M.A. 0.9.5.1 copy (modified); lowers an idle weapon in the sprint notification |
 | `gamedata/scripts/liz_inertia_expanded.script` | `91f610398d60d539` | Weapon Inertia Expanded (lizzardman); installed GAMMA script-performance overrides preserved; Classic ADS lean continuity fix; landing scaled by impact speed under Movement Physics |
-| `gamedata/scripts/camera_reanim_project.script` | `cd50cd6c3492532c` | Camera Reanimation INERTIA (IENCE), G.A.M.M.A. Camera reanimation fixes copy (modified): landing scaled by impact speed under Movement Physics |
-| `gamedata/scripts/pip_physical_glass.script` | `7e74a8b0a5fdf287` | new in the bodycam fork (moved from the engine core gamedata); wraps 3DSS 5.02's `z_3dss_lens_hider` |
+| `gamedata/scripts/camera_reanim_project.script` | `4359facb437070d4` | Camera Reanimation INERTIA (IENCE), G.A.M.M.A. 0.9.5.1 copy with Oleh's rework (modified): landing scaled by impact speed under Movement Physics |
+| `gamedata/scripts/pip_physical_glass.script` | `b0497a9c88e3651e` | new in the bodycam fork (moved from the engine core gamedata); wraps 3DSS 5.02's `z_3dss_lens_hider` |
 | `gamedata/scripts/bodycam_magnifier_hud.script` | `13c85ab5d4259fef` | Compatibility callback using 3DSS 5.02's public `hud_adjust_owner` API; no upstream script copied |
 | `gamedata/scripts/hud_adjust_owner.script` | `a81b5a1d6a7832c7` | 3DSS for GAMMA 410 5.03 (Redotix99, Andtheherois, party50) (modified); keeps the Weapon Cover Tilt pose while tilt is active |
 | `gamedata/scripts/magnifier_switch.script` | `2de3e5ddabd85865` | 3DSS for GAMMA 410 5.03 (Redotix99, Andtheherois, party50) (modified); keeps the Weapon Cover Tilt pose while tilt is active |
@@ -61,8 +61,9 @@ The hashes below are the first 16 hexadecimal characters of SHA256 for the files
 | `gamedata/scripts/options_modded_exes_ui_hud.script` | `01de4214a14dd8f3` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/options_modded_exes_visual.script` | `ba5e8377dc559034` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/options_modded_exes_weapons.script` | `3df2c920c6499811` | Bodycam core gamedata (identical) |
-| `gamedata/scripts/ui_options_modded_exes.script` | `0845a4f9adb153e9` | Bodycam core gamedata (identical) |
+| `gamedata/scripts/ui_options_modded_exes.script` | `1daff6ba544fb571` | Bodycam core gamedata (identical) |
 | `gamedata/scripts/slaxml.script` | `46e376d1878aaf44` | Bodycam core gamedata (identical) |
+| `gamedata/scripts/stealth_nvg.script` | `66d644e4767c29a8` | Stealth Overhaul xcvb v2.31 (modified); the delayed NVG assignment checks storage and finds its NPC again by id |
 | `gamedata/scripts/perk_based_artefacts.script` | `3cb8662c1079f323` | G.A.M.M.A. Artefacts Reinvention (modified); initialization reads shared while it runs |
 | `gamedata/scripts/z_3dss_weapon_kits.script` | `327c0b9cf4deddba` | 3DSS for GAMMA 410 5.03 (Redotix99, Andtheherois, party50) (modified); weapon-kit section resolved when needed |
 | `gamedata/scripts/guards_spawner.script` | `c516c0042e8961ee` | xcvb's Guards Spawner (modified, input `9ae0791e419dcb2f`); `on_enemy_eval` checks only the two NPCs' own squads, same rules |
@@ -73,7 +74,7 @@ The hashes below are the first 16 hexadecimal characters of SHA256 for the files
 | `gamedata/scripts/reticle_scope_controls.script` | `c178deaf5f2bc513` | new in the bodycam fork (mark and zoom controls of the in-game Reticle Editor) |
 | `gamedata/scripts/z_3d_scopes_reticle_editor.script` | `06fe3640b254ef1e` | new in the bodycam fork (the in-game Reticle Editor, ImGui) |
 | `gamedata/scripts/z_3d_scopes_reticle_glow_mcm.script` | `be218f356e724238` | new in the bodycam fork (the Reticle Glow tab of the 3DSS for GAMMA MCM menu) |
-| `gamedata/scripts/footstep_sounds.script` | `ff379bd5b34511dc` | Oleh's Extended MovementSFX (modified); movement sounds placed on the body |
+| `gamedata/scripts/footstep_sounds.script` | `b18c44f7a21ba3fb` | Oleh's Extended MovementSFX, G.A.M.M.A. 0.9.5.1 copy (modified); movement sounds placed on the body |
 | `gamedata/scripts/Footstep_script.script` | `3d36d6403968b1fa` | Audio Expansion (modified); footstep layers placed at the feet |
 | `gamedata/scripts/z_beefs_nvgs.script` | `839904f3c6a33150` | Beef's NVG 189 (modified); FDDA Redone 447 (modified) |
 | `gamedata/shaders/r3/depth_of_field.ps` | `733566c50568d9e9` | Screen Space Shaders 23 (modified) |
@@ -98,19 +99,18 @@ The hashes below are the first 16 hexadecimal characters of SHA256 for the files
 | `gamedata/shaders/r3/models_scope_reticle.s` | `af1197ccdaa1c64e` | 3DSS for GAMMA 410 5.02 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified); reticle atlas integration |
 | `gamedata/shaders/r3/models_scope_reticle_precise.s` | `dd6f925238959d94` | 3DSS for GAMMA 410 5.02 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified); reticle atlas integration |
 | `gamedata/shaders/r3/night_vision.h` | `ca49823cf714559c` | Better Beef NVG PiP Compat Patch 1.0 (TheLostInPlace) (modified), based on BetterBeefsNVGs (indiesunpraiser), including the GPNVG-18 stadium mask; Beef's NVG 189 (modified); Bodycam core gamedata (modified) |
-| `gamedata/shaders/r3/particletgz.ps` | `3e18356638aeb065` | Boomsticks and Sharpsticks 76 (modified) |
 | `gamedata/shaders/r3/reticle_atlas_reflex.h` | `1dfc3350f603c0ad` | new in the bodycam fork |
 | `gamedata/shaders/r3/reticle_bitmap_sample.h` | `bdc67aeb5c56dc36` | new in the bodycam fork (shared bitmap reticle sampling helper for 3DSS scope shaders) |
 | `gamedata/shaders/r3/reticle_pupil.h` | `9b821291edc8213d` | new in the bodycam fork (shared scope pupil / eyebox helper for 3DSS scope shaders) |
 | `gamedata/shaders/r3/reticle_scope_view.h` | `056d881eeb9f2cb3` | new in the bodycam fork (shared scope view transform helper for 3DSS scope shaders) |
 | `gamedata/shaders/r3/reticle_mark_switch.h` | `a08b1d4d3a16efc8` | new in the bodycam fork |
 | `gamedata/shaders/r3/reticle_reflex_vertex.h` | `56da1819bdf848e7` | new in the bodycam fork |
-| `gamedata/shaders/r3/scope_3dss_common.h` | `b64813875800034b` | 3DSS for GAMMA 410 5.03 (modified) |
+| `gamedata/shaders/r3/scope_3dss_common.h` | `e2c9329cebb17f25` | 3DSS for GAMMA 410 5.05 (modified) |
 | `gamedata/shaders/r3/scope_color_write.ps` | `b0c1eb7192accb3c` | 3DSS for GAMMA 410 5.02 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified) |
 | `gamedata/shaders/r3/scope_common.h` | `3bbf3b586d00513c` | 3DSS for GAMMA 410 5.03 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified) |
 | `gamedata/shaders/r3/scope_custom_image.h` | `b39773b7ff30d4de` | 3DSS for GAMMA 410 5.03 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified) |
 | `gamedata/shaders/r3/scope_custom_lens.h` | `9df35b0fff5c62af` | 3DSS for GAMMA 410 5.03 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified) |
-| `gamedata/shaders/r3/scope_custom_reticle.h` | `183fe0226d388b05` | 3DSS for GAMMA 410 5.03 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified); reticle atlas integration |
+| `gamedata/shaders/r3/scope_custom_reticle.h` | `84ff9a1a003ad1a7` | 3DSS for GAMMA 410 5.05 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified); reticle atlas integration; 5.05 flatten colours on the PiP bitmap reticle |
 | `gamedata/shaders/r3/scope_custom_shadow.h` | `1fb5e70c29d9af6f` | 3DSS for GAMMA 410 5.03 (modified); PiP 3DSS PiP Compat Patch 1.9 (TheLostInPlace) (modified) |
 | `gamedata/shaders/r3/scope_glass_pbr_material.h` | `17ef0dc3b3c77cc9` | new in the bodycam fork |
 | `gamedata/shaders/r3/deffer_tree_branch_bump_d-hq_inst.vs` | `532edbc5676045b2` | Anomaly base shaders (modified: includes the instanced twin); instanced tree twin, new in the bodycam fork |
@@ -219,7 +219,7 @@ The hashes below are the first 16 hexadecimal characters of SHA256 for the files
 | `gamedata/shaders/r3/scope_reference_glyph.ps` | `0ed03f2010f95b77` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
 | `gamedata/shaders/r3/scope_reference_glyph.s` | `d948c2052e43a7f0` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
 | `gamedata/shaders/r3/scope_reference_glyph.vs` | `45c519c5372e1846` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
-| `gamedata/shaders/r3/scope_reference_mesh.s` | `c1ad0a9ea2548cf1` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
+| `gamedata/shaders/r3/scope_reference_mesh.s` | `d7238f94cecc63ba` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
 | `gamedata/shaders/r3/scope_reference_mesh.vs` | `a775206574db14f3` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
 | `gamedata/shaders/r3/scope_reference_physical_glass.h` | `227662ac7cb6745c` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
 | `gamedata/shaders/r3/scope_reference_reticle.ps` | `f04a14019220cac7` | Bodycam engine core gamedata, moved to this mod (3DSS / Screen Space Shaders dependent: created only with the 3DSS framework) |
@@ -262,10 +262,10 @@ Installer option. `tools/gun_smoke_density.py` generates the density texture; th
 
 | File | SHA256 (16) | Origin |
 | --- | --- | --- |
-| `gamedata/scripts/bodycam_gun_smoke.script` | `3b8fa94302580cae` | new in the bodycam fork |
-| `gamedata/shaders/r3/bodycam_gun_smoke.ps` | `10f321eafef14eb7` | new in the bodycam fork |
-| `gamedata/shaders/r3/bodycam_gun_smoke.vs` | `1f016ac6a63ba68d` | new in the bodycam fork |
-| `gamedata/shaders/r3/bodycam_gun_smoke.s` | `2838a64a5996de2f` | new in the bodycam fork |
+| `gamedata/scripts/bodycam_gun_smoke.script` | `ff7bae2b44fe7d9c` | new in the bodycam fork |
+| `gamedata/shaders/r3/bodycam_gun_smoke.ps` | `3a4deb8191531452` | new in the bodycam fork |
+| `gamedata/shaders/r3/bodycam_gun_smoke.vs` | `6b8f57ae82444ac1` | new in the bodycam fork |
+| `gamedata/shaders/r3/bodycam_gun_smoke.s` | `035fa579665ac9d4` | new in the bodycam fork |
 | `gamedata/textures/bodycam/gun_smoke_density.dds` | `c773e089d69c6970` | new in the bodycam fork |
 | `gamedata/particles/bodycam/muzzle_puff.pe` | `1f3fd0163d6f633a` | new in the bodycam fork |
 | `gamedata/particles/bodycam/muzzle_puff_suppressed.pe` | `105193c0109209a5` | new in the bodycam fork |

@@ -73,6 +73,11 @@
 #define SCOPE_BATTERY_CHARGE (S3DS_BUS ? (bus_s3ds_thermal.x > 0.5 ? clamp(bus_s3ds_thermal.x - 2.0, -1.0, 1.0) : -1.0) : clamp((s3ds_param_2.y - 1.251) * 1000.0, -1.0, 1.0))
 
 #define RETICLE_TYPE int(S3DS_IMAGE.y)
+// Flattened: the reticle type carries + 0.5 + its colour / 8192, 4 bits per channel (3DSS 5.05 packed_reticle_type).
+// Not for screen reticles.
+#define RETICLE_FLATTEN (frac(S3DS_IMAGE.y) > 0.25 && RETICLE_TYPE != RT_SCREEN && RETICLE_TYPE != RT_FLAT_SCREEN)
+#define FLATTEN_CODE clamp(int((frac(S3DS_IMAGE.y) - 0.5) * 8192.0 + 0.5), 0, 4095)
+#define FLATTEN_COLOR s3ds_vivid(float3(float(FLATTEN_CODE / 256), float((FLATTEN_CODE / 16) % 16), float(FLATTEN_CODE % 16)) / 15.0)
 
 Texture2D s_inside;
 Texture2D s_dirt;
