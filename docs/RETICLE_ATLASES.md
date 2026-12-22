@@ -8,8 +8,8 @@ Lit lines glow like real emitted light: a hot core with a coloured halo that is 
 night. Printed lines are lit by the scene. A reticle follows its sight's focal plane, and a reticle can mix
 parts that grow with zoom and parts that keep their size.
 
-The built reticles are in this mod's `gamedata/`, and the drawings they were built from are in
-`reticle_sources/` in this repository. Atlases from older engines draw nothing; the log says so once per
+The built reticles are in this mod's `gamedata/`; `reticle_sources/` in this repository has example drawings.
+Atlases from older engines draw nothing; the log says so once per
 texture, and `r__reticle_debug 1` shows them magenta. Rebuild them from their drawing.
 
 To make your own, follow [RETICLE_AUTHORING.md](RETICLE_AUTHORING.md).

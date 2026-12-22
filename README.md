@@ -17,8 +17,10 @@ keep working under PiP.
 - **3DSS for GAMMA 5.06.** The shared files carry 5.06's changes. Lower Weapon Sprint lowers the gun as soon
   as the sprint keys are pressed, unless Bodycam's Sprint Transition times the lowering.
 - **Atmospherics 2.69 hotfix 1 SSS24.** Grass and depth of field are rebuilt on its files.
+- **Vector reticles for almost every optic.** About 100 more reticles are vector drawings now and stay sharp at
+  any zoom. By napo1emon.
 
-Needs the Bodycam core with Screen Space Shaders 24 support.
+Update together with the Bodycam v0.4.2 core.
 
 ## What's new in 2.2
 
@@ -205,16 +207,12 @@ Install DIR as a mod and put it above the highest source mod; the tool prints th
 
 ## Reticles
 
-These sights get vector reticles drawn from SVG in place of their bitmaps:
+Almost every 3DSS scope and sight gets a vector reticle in place of its bitmap, by napo1emon. The ones without
+keep 3DSS's own.
 
-- Razor (cortex): EBR-9 MOA
-- March (shorty and cortex): DR-1F, in MIL. The ranging scale grows with zoom; the crosshair and fibre dot keep their size.
-- 3DSS EOTech (eot, e0t2, exps3 and their magnifier combos): all six Mark Switch marks
-- 1P59: the magnification dial turns with the zoom
-- GIMP ACOG 2x: the Trijicon TA47 9.2 MOA triangle, lit by daylight through the fibre and by tritium at night
-
-Each `.dds` ships at the path of the bitmap it replaces, built and self-contained. The drawings and settings
-they were built from are in `reticle_sources/` in this repository, not in the mod. They work in
+Each `.dds` ships at the path of the bitmap it replaces, built and self-contained; its drawing is not in this
+repository. `reticle_sources/` holds the drawings and settings of this patch's earlier reticles (Razor EBR-9, March
+DR-1F, EOTech, 1P59, GIMP ACOG 2x) as examples for your own. Vector reticles work in
 stock 3DSS and under PiP. The glow settings are on the Reticle Glow tab of the 3D Shader Scopes MCM menu.
 The Reticle Editor (ImGui overlay, Mods > Reticle Editor) changes a held sight's reticle live and saves it
 as your own copy in `appdata\reticles`; it can also load any SVG or grain image, and reset to the original.
@@ -244,7 +242,7 @@ overwritten.
 ## Credits
 
 - 3D Shader Scopes: LVutner, party_50. 3DSS for GAMMA: Redotix99, Andtheherois, party50, MsPizza727.
-- Mark Switch: party50 and meowie. Authentic Reticle for 3DSS: Napolemon.
+- Mark Switch: party50 and meowie. Authentic Reticle for 3DSS: Napolemon. Vector reticles: napo1emon.
 - PiP and the PiP 3DSS, Better Beef NVG and grass patches: TheLostInPlace and m22.
 - Screen Space Shaders: Ascii1457. Enhanced Shaders: KennShade. Beef's NVG: theRealBeef. BetterBeefsNVGs, including the GPNVG-18 stadium mask: indiesunpraiser.
 - FDDA Redone and Weapon Inertia Expanded: lizzardman. Camera Reanimation INERTIA: IENCE. Boomsticks and Sharpsticks: Mich and team. G.A.M.M.A.: Grok and the GAMMA team.

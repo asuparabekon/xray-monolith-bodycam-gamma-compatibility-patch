@@ -191,4 +191,4 @@ To see what players will see, move your `.svg` out of `appdata\reticles`: a draw
 ## See also
 
 - [RETICLE_ATLASES.md](RETICLE_ATLASES.md): every editor control, the console settings and how the glow works.
-- `reticle_sources/`: the shipped drawings. Each `.reticle.ini` explains where its numbers come from.
+- `reticle_sources/`: example drawings. Each `.reticle.ini` explains where its numbers come from.

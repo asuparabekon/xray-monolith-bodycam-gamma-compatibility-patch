@@ -131,25 +131,129 @@ The hashes below are the first 16 hexadecimal characters of SHA256 for the files
 | `gamedata/shaders/r3/shadow_direct_tree_s_inst.vs` | `c53eaba630c3a326` | Anomaly base shaders (modified: includes the instanced twin); instanced tree twin, new in the bodycam fork |
 | `gamedata/textures/scope_glass/wpn_scope_pso_1m2-1_lens_diff.dds` | `b911eed8198c7971` | new in the bodycam fork |
 | `gamedata/textures/scope_glass/wpn_scope_pso_1m2-1_lens_diff.thm` | `5a788cc65e8e7b8c` | new in the bodycam fork |
-| `gamedata/textures/wpn/scope_reticles/1p59.dds` | `658c0e099609162b` | new in the bodycam fork (vector reticle atlas built from `reticle_sources/wpn/scope_reticles/1p59.svg` by the Bodycam engine's `tools/reticle_vector/svg_to_vector`; replaces the 3DSS for GAMMA 410 bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/1p59.dds` | `d9e4daae1ea69363` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `reticle_sources/wpn/scope_reticles/1p59.reticle.ini` | `67583a9d86a9a59b` | new in the bodycam fork (vector reticle settings) |
 | `reticle_sources/wpn/scope_reticles/1p59.svg` | `dc1ebe02b3b009bd` | new in the bodycam fork (vector reticle drawing of the 1P59 with its turning dial, traced from the 3DSS bitmap by a one-off script (straight strokes fitted as exact rectangles, glyphs traced)) |
-| `gamedata/textures/wpn/scope_reticles/acog_2x.dds` | `326e2646bcc3fb29` | new in the bodycam fork (vector reticle atlas built from `reticle_sources/wpn/scope_reticles/acog_2x.svg` by the Bodycam engine's `tools/reticle_vector/svg_to_vector`; replaces the GAMMA Immaculate Munitions Pack (GIMP) bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog_2x.dds` | `3f7b5f3da6a64cfa` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `reticle_sources/wpn/scope_reticles/acog_2x.reticle.ini` | `995c63594c7be3d9` | new in the bodycam fork (vector reticle settings: fibre and tritium light) |
 | `reticle_sources/wpn/scope_reticles/acog_2x.svg` | `a16859cb26bb8f3e` | new in the bodycam fork (vector reticle drawing of the ACOG 2x / Trijicon TA47 triangle, 9.2 MOA, traced from the 3DSS bitmap by a one-off script (straight strokes fitted as exact rectangles, glyphs traced)) |
-| `gamedata/textures/wpn/scope_reticles/cortex/dr_1f/cortex.dds` | `2fe517e9184e3a75` | new in the bodycam fork (vector reticle atlas built from `reticle_sources/wpn/scope_reticles/cortex/dr_1f/cortex.svg`, drawn in MIL to March's DR-1F drawing with the layout of the 3DSS bitmap, by the Bodycam engine's `tools/reticle_vector/svg_to_vector`; replaces the 3DSS for GAMMA 410 bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cortex/dr_1f/cortex.dds` | `7cb8d0a0e921bad5` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `reticle_sources/wpn/scope_reticles/cortex/dr_1f/cortex.reticle.ini` | `ab91a9fa1b886a79` | new in the bodycam fork (vector reticle settings) |
 | `reticle_sources/wpn/scope_reticles/cortex/dr_1f/cortex.svg` | `50f64fdb311d47e1` | new in the bodycam fork (vector reticle drawing; the engine's `tools/reticle_vector/svg_to_vector` builds the `.dds` beside it) |
-| `gamedata/textures/wpn/scope_reticles/cortex/ebr9/cortex.dds` | `d437a6ee2dc1b775` | new in the bodycam fork (vector reticle atlas built from `reticle_sources/wpn/scope_reticles/cortex/ebr9/cortex.svg`, an original drawing for this patch, by the Bodycam engine's `tools/reticle_vector/svg_to_vector`; replaces the 3DSS for GAMMA 410 bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cortex/ebr9/cortex.dds` | `a58199e07c128bde` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `reticle_sources/wpn/scope_reticles/cortex/ebr9/cortex.reticle.ini` | `40da8de1ee7724d0` | new in the bodycam fork (vector reticle settings) |
 | `reticle_sources/wpn/scope_reticles/cortex/ebr9/cortex.svg` | `7994ac1c96f7b4bd` | new in the bodycam fork (vector reticle drawing; the engine's `tools/reticle_vector/svg_to_vector` builds the `.dds` beside it) |
-| `gamedata/textures/wpn/scope_reticles/shorty/dr_1f/shorty.dds` | `2fe517e9184e3a75` | new in the bodycam fork (vector reticle atlas built from `reticle_sources/wpn/scope_reticles/shorty/dr_1f/shorty.svg`, drawn in MIL to March's DR-1F drawing with the layout of the 3DSS bitmap, by the Bodycam engine's `tools/reticle_vector/svg_to_vector`; replaces the 3DSS for GAMMA 410 bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/dr_1f/shorty.dds` | `f84ff2eb307def1a` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `reticle_sources/wpn/scope_reticles/shorty/dr_1f/shorty.reticle.ini` | `08042d24a358ce17` | new in the bodycam fork (vector reticle settings) |
 | `reticle_sources/wpn/scope_reticles/shorty/dr_1f/shorty.svg` | `50f64fdb311d47e1` | new in the bodycam fork (vector reticle drawing; the engine's `tools/reticle_vector/svg_to_vector` builds the `.dds` beside it) |
-| `gamedata/textures/wpn/wpn_addon_scope_eotech_crosshair_dot.dds` | `03a3bdb7ed8d5245` | new in the bodycam fork (vector reticle atlas built from `reticle_sources/wpn/wpn_addon_scope_eotech_crosshair_dot.svg`, drawn from the 3DSS bitmap, by the Bodycam engine's `tools/reticle_vector/svg_to_vector`; replaces the 3DSS for GAMMA 410 bitmap at this path) |
+| `gamedata/textures/wpn/wpn_addon_scope_eotech_crosshair_dot.dds` | `ccf4d5663e26054c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `reticle_sources/wpn/wpn_addon_scope_eotech_crosshair_dot.reticle.ini` | `d5c04824f793c916` | new in the bodycam fork (vector reticle settings) |
 | `reticle_sources/wpn/wpn_addon_scope_eotech_crosshair_dot.svg` | `fe8475463f8279f8` | new in the bodycam fork (vector reticle drawing; the engine's `tools/reticle_vector/svg_to_vector` builds the `.dds` beside it) |
 | `reticle_sources/wpn/wpn_addon_scope_eotech_crosshair_dot_speckle.dds` | `d736ab5ed5456672` | new in the bodycam fork (holographic grain mask) |
+| `gamedata/configs/mod_system_z_vector_reticles.ltx` | `5217019f4b83d280` | napo1emon, pull request #6 (Mark Switch counts and 3DSS settings for the vector reticles) |
+| `gamedata/textures/wpn/crosshair_red_dot_simple.dds` | `73286461035ad147` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/holo_sight_laser_speckle.dds` | `d736ab5ed5456672` | napo1emon, pull request #6 (grain image) |
+| `gamedata/textures/wpn/prs/wpn_addon_crosshair_pk1_obzor.dds` | `e90be11145e78d79` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/prs/wpn_crosshair_pk120_valday.dds` | `6eb3427931e158b1` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/1p29.dds` | `1ede8a117eda9470` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/1p78.dds` | `8fe15f2048f4f2d2` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/1pn93.dds` | `133bd2b95c12d1d5` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/1pn93t.dds` | `15b58acafefc5f7d` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta11_donut/acog_lum_centered.dds` | `9b65749f67c3b389` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta11e_chevron/acog_lum_centered.dds` | `3b25c3d8d201e56b` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta31_300blk/acog_lum_centered.dds` | `928420782e4f4b82` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta31_crosshair/acog_lum_centered.dds` | `06d7f18a4cfa3d04` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta31_rco_chevron/acog_lum_centered.dds` | `f00209d4cebd093d` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta31h_horseshoe_dot/acog_lum_centered.dds` | `24f837c4296b2627` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta33_horseshoe_dot/acog_lum_centered.dds` | `73f5d930c2f70b30` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/acog/ta50_crosshair/acog_lum_centered.dds` | `d6e72236ef5172a0` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/aug.dds` | `fcd62d90fb420b2b` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/bravo4.dds` | `dcf4cb7e349ebdef` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/c79.dds` | `a0c9b02f87b3c4f0` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cortex/acss_raptor_m10s/cortex.dds` | `f18f4c1d1b6982ca` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cortex/dr_tr_1_illum/cortex.dds` | `7d23abc35a91d5c0` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cortex/eotech_vudu/cortex.dds` | `c47cb838057c7d26` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cortex/sr4/cortex.dds` | `6deb7a30d62d1b21` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cqbss/7.62_cmr_w/leupold_cross.dds` | `ff6fa1a58cafe3b7` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cqbss/acss_griffin_mil/leupold_cross.dds` | `a62c25bcd1b64ea2` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cqbss/acss_griffin_mil_m8/leupold_cross.dds` | `2daae5530f2513fa` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cqbss/eotech_vudu/leupold_cross.dds` | `bf30b4a62866544c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cqbss/h_27d/leupold_cross.dds` | `6165693537f40c10` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/cqbss/m_tmr/leupold_cross.dds` | `cea547eabdfb5d0e` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/crosswire.dds` | `6965bd18c76f0b1c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/diavari.dds` | `bdc896d703f35b33` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/duplex.dds` | `9e2c1e2c08e91c89` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/elcan.dds` | `2aef5f462e16722d` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/g36.dds` | `c7a9bf01c4f6e1bc` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/k98/fma1/march_fml1.dds` | `004f1c29f7026857` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/k98/fma1/march_fml1_nv.dds` | `004f1c29f7026857` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/k98/fml/march_fml1_nv.dds` | `3246337cbf7270f6` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/k98/fml_mb/march_fml1_nv.dds` | `a9d3b8eb16b126ea` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/k98/fml_t1/march_fml1_nv.dds` | `b63497cab82f0852` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/k98/fml_tr1h/march_fml1_nv.dds` | `6f92985237e7a2e3` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/l98a1/atacr_milr/tmoa.dds` | `7d5366d7119069f6` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/l98a1/atacr_moar/tmoa.dds` | `84c1a16b7c70ee61` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/l98a1/genii/tmoa.dds` | `3259814514cee0b6` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/l98a1/p3l/tmoa.dds` | `4fb3dc68b5373d90` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/l98a1/p4fl/tmoa.dds` | `8d73d2946f1a42a5` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/fine_duplex/march_unic.dds` | `2195ed87c75e4eeb` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/fine_duplex/march_unic_new.dds` | `2195ed87c75e4eeb` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/firedot_duplex/march_unic.dds` | `0c9f7ed462db37c9` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/firedot_duplex/march_unic_new.dds` | `0c9f7ed462db37c9` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/firedot_tri-moa/march_unic.dds` | `1b2d3a538b5431fb` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/firedot_tri-moa/march_unic_new.dds` | `1b2d3a538b5431fb` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/impact-23-moa/march_unic.dds` | `3dd30ae99dc61ba2` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/impact-23-moa/march_unic_new.dds` | `fff1f1f5c2c69d30` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/impact-29-moa/march_unic.dds` | `b7753ebb9714148e` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/impact-29-moa/march_unic_new.dds` | `b7753ebb9714148e` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/tmoa/march_unic.dds` | `c5545f7891c8f09a` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/gun_scopes/rem700/tmoa/march_unic_new.dds` | `c5545f7891c8f09a` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/hamr.dds` | `f112be9204b6145b` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/leupold_devo.dds` | `f3f8c1a6a7d0de30` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/march_fmc3.dds` | `fcd8b0c74f361a1c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/marchf/fma1/march_fmc3.dds` | `fcd8b0c74f361a1c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/marchf/fml/march_fmc3.dds` | `0e1dc6be6d550ebf` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/marchf/fml_mb/march_fmc3.dds` | `7bf34bb17ef01346` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/marchf/fml_t1/march_fmc3.dds` | `23474b53e53ba03b` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/marchf/fml_tr1h/march_fmc3.dds` | `b7ac3d22e1bba044` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/monstrum.dds` | `093dd970856be3c1` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/ncstar.dds` | `1a4836b1f20e73ab` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/pgo7.dds` | `7e5976fccf976956` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/pn23.dds` | `e7b44cd742e9d43a` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/po4.dds` | `7c379fda8416989c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/posp6x.dds` | `21da50288bff8198` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/ps320.dds` | `b0537d058dc636eb` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/pso1.dds` | `5951693ebb49643e` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/pso1m21.dds` | `3a7bc3e8c6f640c9` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/pu.dds` | `f9a26e5f3f04da48` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/razor/sai6.dds` | `d910b1b2bab0bb2c` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/razor/vortex.dds` | `4f8ec9ff5c4c4d63` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/acss_raptor_m10s/shorty.dds` | `7569e303996cb21d` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/dr_tr_1/shorty.dds` | `a72cf5e34f8242d0` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/fmc1/shorty.dds` | `22f11092ce530ae5` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/fmc2/shorty.dds` | `43d868ed5482c831` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/fmc3/shorty.dds` | `cfda71f8f7bbc7af` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/shorty/sr4/shorty.dds` | `8a814c9e26b61610` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/susat_lum.dds` | `6c986c2399d67067` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/susat_red/susat_lum.dds` | `0cf5a5eaebdfb827` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/tac30/ballistic_cq_v1/tac30.dds` | `b13fe550fb46ad79` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/tac30/ballistic_cq_v2/tac30.dds` | `37ead60f31d96ba2` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/trihawk.dds` | `e63aabdd473d4ff9` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/vortex.dds` | `a574c8a63004879e` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/scope_reticles/vulcan.dds` | `41ce603aa46c52a7` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_addon_crosshair_docter_dynamic.dds` | `a601c965ab62c1eb` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_addon_crosshair_red_dot.dds` | `55b168eeb4271862` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_addon_crosshair_uh1.dds` | `c02bcff64845e9c2` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_boss_xe.dds` | `96362b13a92f3617` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_he510.dds` | `e5227a2f8b571eff` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_pk6.dds` | `d01d31d856a38279` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_rakurs_dynamic_far.dds` | `8e1631448c574a84` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_romeo4_reticles.dds` | `09a25ed26956a75f` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_romeo8_reticles.dds` | `7bd0a4bb1b05d6e3` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_crosshair_specter_hco_reticle.dds` | `e9650667ab2c8698` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_ekp8_18_mark.dds` | `c52d6ae7fa7e5513` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_mepro_crosshair.dds` | `b298949efc67ab3a` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
+| `gamedata/textures/wpn/wpn_okp2_reticle_dynamic.dds` | `b903704f1decf355` | napo1emon, pull request #6 (vector reticle atlas, replaces the 3DSS or GAMMA bitmap at this path) |
 | `gamedata/scripts/z_mark_switch.script` | `592d0816e3daa59e` | Mark Switch (party_50; 3DSS for GAMMA 410 5.06 copy); Bodycam integration and shared direct selection |
 | `gamedata/shaders/r3/deffer_detail_s_flat.vs` | `adcf2654814c3c29` | Screen Space Shaders 23 (Ascii1457) (modified); TheLostInPlace xray-monolith `fps-clean` row reads (modified) (grass optimisation option; from xray-monolith-bodycam-grass-optimisation-patch cb729db) |
 | `gamedata/shaders/r3/deffer_detail_s_flat_inst.vs` | `3fb55cf62d42c218` | TheLostInPlace xray-monolith `fps-clean` (identical) (grass optimisation option; from xray-monolith-bodycam-grass-optimisation-patch cb729db) |
