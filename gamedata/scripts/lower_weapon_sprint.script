@@ -10,6 +10,8 @@ VERSION = 1.3
 
 local sprinting = false
 local manually_lowered = false
+local early_lowered = false -- lowered by try_early_lower, the sprint not started yet
+local sprint_key_held = false
 local can_fire = true
 
 
@@ -235,6 +237,50 @@ function delay_actor_on_hud_animation_end()
 end
 
 
+
+-- Early lower: the gun goes down when the sprint keys are pressed, so the engine never starts anm_idle_sprint first; early_check raises it if no sprint follows.
+local EARLY_TIMEOUT = 0.3
+local MC_FWD = 1 -- actor_defs.h mcFwd (level.actor_moving_state() is the actor's mstate_real)
+
+local function is_bind(key, bind)
+	if dik_to_bind then return dik_to_bind(key) == bind end
+	return key == bind_to_dik(bind)
+end
+
+local function forward_held()
+	return bit.band(level.actor_moving_state(), MC_FWD) ~= 0
+end
+
+function early_check()
+	if early_lowered and not sprinting and game.actor_weapon_lowered() and not manually_lowered then
+		game.actor_lower_weapon(false)
+		local wpn = db.actor:active_item()
+		if IsWeapon(wpn) then wpn:switch_state(0) end
+	end
+	early_lowered = false
+	return true
+end
+
+local function try_early_lower()
+	if sprinting or manually_lowered or game.actor_weapon_lowered() then return end
+	if axr_main and axr_main.weapon_is_zoomed then return end
+	-- GAMMA Patch: Bodycam's Sprint Transition lowers the gun itself, along the sprint start
+	if bodycam and bodycam.get_active_motion_mode() == 0 and bodycam.get_bool("sprint_transition_enable", false) then return end
+	local wpn = db.actor:active_item()
+	if not IsWeapon(wpn) then return end
+	local weaponState = wpn:get_state()
+	if weaponState ~= 0 and weaponState ~= 3 then return end
+	game.actor_lower_weapon(true)
+	if not game.actor_weapon_lowered() then return end -- can_be_lowered = false: the engine left it up
+	early_lowered = true
+	RemoveTimeEvent("lower_weapon_sprint_early", 0)
+	CreateTimeEvent("lower_weapon_sprint_early", 0, EARLY_TIMEOUT, early_check)
+end
+
+function on_key_release(key)
+	if is_bind(key, key_bindings.kSPRINT_TOGGLE) then sprint_key_held = false end
+end
+
 -- Callbacks
 
 -- Main Function
@@ -249,6 +295,7 @@ function actor_on_movement_changed(movementState)
 			return
 		end
 		sprinting = true
+		early_lowered = false -- the sprint started: the movement path keeps it down from here
 		if IsWeapon(wpn) then
 			if (is_current_wpn_in_blacklist() ~= reverse_blacklist) then return end
 
@@ -336,6 +383,15 @@ function on_key_press(key)
 
 		manually_lowered = false
 
+	elseif is_bind(key, key_bindings.kSPRINT_TOGGLE) then
+
+		sprint_key_held = true
+		if forward_held() then try_early_lower() end
+
+	elseif is_bind(key, key_bindings.kFWD) then
+
+		if sprint_key_held then try_early_lower() end
+
 	end
 
 end
@@ -392,5 +448,6 @@ function on_game_start()
 	RegisterScriptCallback( "actor_on_movement_changed", actor_on_movement_changed )
 	RegisterScriptCallback( "actor_on_hud_animation_end", actor_on_hud_animation_end )
 	RegisterScriptCallback( "on_key_press", on_key_press )
+	RegisterScriptCallback( "on_key_release", on_key_release )
 	RegisterScriptCallback( "actor_on_weapon_jammed", actor_on_weapon_jammed )
 end

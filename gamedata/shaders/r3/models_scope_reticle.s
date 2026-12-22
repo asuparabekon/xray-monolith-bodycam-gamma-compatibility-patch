@@ -18,6 +18,8 @@ function normal(shader, t_base, t_second, t_detail)
 	shader:dx10texture("s_dirt", "wpn\\scope_utility\\dirt")
 	shader:dx10texture("s_reflection", "wpn\\scope_utility\\reflection")
 	shader:dx10texture("s_heat_map", "wpn\\scope_utility\\heat_map")
+	-- OWC (user, Dec 5): the thermal palettes (owc_thermal_palettes)
+	shader:dx10texture("s_owc_thermal_palettes", "wpn\\scope_utility\\owc_thermal_palettes")
 	shader:dx10texture("s_powered_off", "wpn\\eft_echo1\\eft_echo1_screen")
 	shader:dx10texture("s_reticle_image_emission", "$user$reticle_image_emission") -- reflex glow its image shows
 	shader:dx10texture("s_reticle_image_glow", "$user$reticle_image_glow")

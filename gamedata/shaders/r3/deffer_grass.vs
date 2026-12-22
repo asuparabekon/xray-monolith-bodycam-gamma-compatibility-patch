@@ -97,6 +97,7 @@ v2p_bumped 	main (v_detail v)
 	float2 result = calc_xz_wave(dir2D.xz * inten, frac);
 	
 	float4 pos = float4(P.x + result.x, P.y, P.z + result.y, 1);
+	P_prev = pos;
 #else
 	float3	wind_result = ssfx_wind_grass(P.xyz, H, ssfx_wind_setup(), false);
 	float4 pos = float4(P.xyz + wind_result.xyz, 1);
@@ -191,10 +192,13 @@ v2p_bumped 	main (v_detail v)
 	// Alpha here
 	xform[0].x = data.w;
 
-	// Blade direction for Atmospherics' grass blade normals (Atmospherics 2.69 RC8.2 deffer_grass.vs)
+	// Blade direction and lean for Atmospherics' grass blade normals (Atmospherics 2.69 hotfix 1 SSS24 deffer_grass.vs)
 	float2 blade_x = normalize(float2(m0.x, m2.x) + float2(1e-6f, 0.0f));
 	xform[1].x = blade_x.x;
 	xform[1].y = blade_x.y;
+	float blade_phi = atan2(blade_x.y, blade_x.x);
+	xform[2].x = blade_phi;
+	xform[2].y = 2.5f + 0.5f * sin(blade_phi * 3.0f);
 
 	// Feed this transform to pixel shader
 	O.M1 			= xform[0];
@@ -214,9 +218,8 @@ v2p_bumped 	main (v_detail v)
 
 	O.sss_extra = float4(0, 0, hash12(floor((P.xz + m0.xx * 2.0f) * ssfx_floravariation.y)), H);
 
-	// TAA Jitter
-	if (H < 0.1f)
-		O.hpos.xy = ssfx_taa_jitter(O.hpos);
+	// TAA Jitter, every blade as in Screen Space Shaders 24 (the upscalers need the whole frame jittered)
+	O.hpos.xy = ssfx_taa_jitter(O.hpos);
 
 #ifdef	DT_THIN
 	if (thin <= 0)

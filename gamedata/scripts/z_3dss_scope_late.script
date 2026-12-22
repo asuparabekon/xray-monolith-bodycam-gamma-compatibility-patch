@@ -1,0 +1,5 @@
+-- The Bodycam engine draws the 3DSS lens after TAA and keeps the lens's second target for its TAA mask, so the
+-- lens never stashes its marks in rt_Position (models_scope_reticle.ps in this patch). This keeps 3DSS's late pass,
+-- which would put them back from there, from switching the lane on or adding its full screen static.
+function on_game_start()
+end

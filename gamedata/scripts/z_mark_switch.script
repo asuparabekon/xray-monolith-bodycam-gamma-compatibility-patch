@@ -342,6 +342,9 @@ end
 -- its own palette, so the marks stay the sight's. A fusion sight (s3ds_fusion_outline) is its own
 -- system: its marks are its reticle's (user, Oct 13). Other images: count as it is.
 function image_mark_count(wpn, zoom_type, count)
+	-- A thermal sight with its own palettes has a mark each (z_3dss_thermal_palettes; GOAT's, in 3DSSG Dec 8)
+	local own = z_3dss_thermal_palettes.mark_count(wpn, zoom_type)
+	if own then return own end
 	if not (count and count > THERMAL_MARKS) then return count end
 	local info = z_3d_scopes.parse_parameters(wpn, zoom_type)
 	if info.s3ds_fusion_outline == true then return count end
@@ -447,6 +450,11 @@ local function publish(mark, markdot, marks, info)
 		0, 0)
 end
 
+-- A mark step changes a thermal sight's palette (z_3dss_thermal_palettes): its lane again (z_3d_scopes)
+local function send_palette(wpn)
+	if wpn and IsWeapon(wpn) then z_3d_scopes.send_palette(wpn) end
+end
+
 function update_shader(wpn, info)
 	-- Metadata only: distinguish missing colours from an explicit black/off state.
 	get_console():execute("markswitch_has_color " .. (get(info, "ms_colors", nil) and "1" or "0"))
@@ -466,9 +474,11 @@ function update_shader(wpn, info)
 	if c_wpn and c_wpn:GetZoomType() ~= ZOOM_GL and bus_canted_ready and has_canted_lanes(wpn) then
 		publish(bus_mark, bus_markdot, bus_marks, parse_parameters(wpn, 0))
 		publish(bus_canted_mark, bus_canted_markdot, bus_canted_marks, parse_parameters(wpn, ZOOM_ALT))
+		send_palette(wpn)
 		return
 	end
 	publish(bus_mark, bus_markdot, bus_marks, info)
+	send_palette(wpn)
 end
 
 function print_dot_offset_debug()

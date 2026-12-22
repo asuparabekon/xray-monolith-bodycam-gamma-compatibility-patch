@@ -7,9 +7,18 @@ that patch other G.A.M.M.A. mods are in this mod.
 You need it on G.A.M.M.A. and on any setup with 3DSS. Without it, 3DSS scopes use 3DSS's own shaders,
 which have no PiP hooks, and the physical scope glass is off.
 
-Built for **3D Shader Scopes for GAMMA 5.05** (also compatible with 5.03+) and **Atmospherics 2.69 RC8.2** (grass optimisation option). 3DSS's see-through sights, night vision generations and gain,
+Built for **3D Shader Scopes for GAMMA 5.06** (also compatible with 5.03+) and **Atmospherics 2.69 hotfix 1 SSS24** (also compatible with RC8.2; grass optimisation option). 3DSS's see-through sights, night vision generations and gain,
 fusion outlines, thermal battery and off screen, thermal reflex passthrough and Mark Switch dot offset all
 keep working under PiP.
+
+## What's new in 2.3
+
+- **Screen Space Shaders 24.** Rebuilt for the engine's SSS 24 support, with its DLSS and FSR 3 upscalers.
+- **3DSS for GAMMA 5.06.** The shared files carry 5.06's changes. Lower Weapon Sprint lowers the gun as soon
+  as the sprint keys are pressed, unless Bodycam's Sprint Transition times the lowering.
+- **Atmospherics 2.69 hotfix 1 SSS24.** Grass and depth of field are rebuilt on its files.
+
+Needs the Bodycam core with Screen Space Shaders 24 support.
 
 ## What's new in 2.2
 
@@ -93,13 +102,13 @@ Update together with the Bodycam v0.4 core. Reticle atlases from 2.0.x do not lo
    - **Features:** Realistic gun smokes, grass optimisation, and Bodycam's ADS zoom, which turns the free zoom mods off.
      Untick the zoom option to keep GAMMA Free Zoom v3, Kute's Free Zoom Rewrite or the ADS Reload Fix.
    - Rerun the installer (Reinstall in MO2) after enabling or disabling one of the listed mods.
-3. Let it win file conflicts against: 3DSS for GAMMA 5.05 (or 5.03+), Mark Switch, Authentic Reticle for 3DSS,
-   (01) EFT 3DSS And PRS Module, Screen Space Shaders 23, Beef's NVG, Enhanced Shaders (KennShade),
+3. Let it win file conflicts against: 3DSS for GAMMA 5.06 (or 5.03+), Mark Switch, Authentic Reticle for 3DSS,
+   (01) EFT 3DSS And PRS Module, Screen Space Shaders 24, Beef's NVG, Enhanced Shaders (KennShade),
    FDDA Redone, GAMMA 3D PDA and Headlamp Animations, Boomsticks and Sharpsticks, Weapon Inertia Expanded,
    Camera Reanimation INERTIA and G.A.M.M.A. Camera reanimation fixes, G.A.M.M.A. Artefacts Reinvention,
    xcvb's Guards Spawner, Tactical Compass, Oleh's Extended MovementSFX, Audio Expansion, Doom-like weapon
    inspection, Fast Pistol Swap, SVU Reanimation & Remodel, VSSK Reanimation and Remodel / Winchester 1892,
-   Lower Weapon Sprint, GAMMA script performance overrides, Atmospherics 2.69 RC8.2 and Grass Tweaks, and,
+   Lower Weapon Sprint, GAMMA script performance overrides, Atmospherics 2.69 and Grass Tweaks, and,
    with the ADS zoom option, G.A.M.M.A. Free Zoom v3, Kute's Free Zoom Rewrite and the ADS Reload Fix.
 4. Disable "3DSS PiP Compat Patch", "Better Beef NVG PiP Compat Patch" and "Bodycam Grass Optimisation"
    (or "PiP Grass Optimization"). This mod replaces all three.
@@ -127,15 +136,15 @@ This does not change the weapon's existing muzzle flash or other mods' particle 
 
 | Area | Files | Patches |
 | --- | --- | --- |
-| 3DSS lenses and reticles | `models_scope_reticle*`, `models_reflex_reticle*`, `scope_3dss_common.h`, `scope_common.h`, `scope_custom_*.h`, `scope_color_write.ps`, the `_pip_3dss_contract.ltx` | 3D Shader Scopes for GAMMA 5.05 (5.03+), Authentic Reticle for 3DSS, ARC and Pizza when enabled |
+| 3DSS lenses and reticles | `models_scope_reticle*`, `models_reflex_reticle*`, `scope_3dss_common.h`, `scope_common.h`, `scope_custom_*.h`, `scope_color_write.ps`, the `_pip_3dss_contract.ltx` | 3D Shader Scopes for GAMMA 5.06 (5.03+), Authentic Reticle for 3DSS, ARC and Pizza when enabled |
 | Depth of field and scope glass | `depth_of_field.ps`, `models_scope_glass*`, `scope_glass_pbr_material.h`, `mod_system_scope_glass.ltx`, `textures/scope_glass/` | Screen Space Shaders 23, Enhanced Shaders (KennShade) |
 | Night vision in the scope | `night_vision.h` | Beef's NVG, BetterBeefsNVGs (indiesunpraiser), Better Beef NVG PiP Compat Patch |
-| Grass optimisation (installer option) | `deffer_grass*.vs`, `deffer_detail_*_flat*.vs`, `deffer_tree_branch_*.vs`, `details_blend.s`, `dt_*` | Screen Space Shaders 23, Atmospherics 2.69 RC8.2 (blade lighting, PBR grass), Enhanced Shaders (KennShade), Grass Tweaks |
+| Grass optimisation (installer option) | `deffer_grass*.vs`, `deffer_detail_*_flat*.vs`, `deffer_tree_branch_*.vs`, `details_blend.s`, `dt_*` | Screen Space Shaders 24, Atmospherics 2.69 (blade lighting, PBR grass), Enhanced Shaders (KennShade), Grass Tweaks |
 | HUD animation scripts | `actor_effects.script`, `lam2.script`, `z_beefs_nvgs.script` | GAMMA 3D PDA and headlamp animations, FDDA Redone, Beef's NVG, GAMMA script performance overrides |
 | Inspect cancel | `svu_custom_inspects.script`, `vks_custom.script` | SVU Reanimation, VSSK Reanimation (Winchester 1892 copy): right-click cancels only their own guns' inspect, not the ammo check of every weapon |
 | Sprint lowering | `lower_weapon_sprint.script` | Lower Weapon Sprint (3DSS for GAMMA copy): an idle weapon lowers in the sprint notification itself, so Bodycam's sprint start holds the lowering on that frame instead of playing the sprint entry clip first. A busy weapon still lowers when its animation ends |
 | Landing animations | `liz_inertia_expanded.script`, `liz_inertia_expanded_mcm.script`, `camera_reanim_project.script`, `bodycam_landing.script` | Weapon Inertia Expanded, Camera Reanimation INERTIA (G.A.M.M.A. fixes copy): with Bodycam Movement Physics on in Classic, the hands and camera landing grow with the impact speed (none at 2 m/s, full at 8 m/s), so a stepped-down ledge plays none. Off, they play as before |
-| PiP scope glass | `pip_physical_glass.script` | 3D Shader Scopes for GAMMA 5.05 (5.03+) lens hider: with PiP scope effects on (`g_svp_scope_effects`, `r__svpscope`, `r__scope_glass`, no thermal), the scope and flipped-in magnifier glass it hides stays visible and is drawn as PiP glass instead |
+| PiP scope glass | `pip_physical_glass.script` | 3D Shader Scopes for GAMMA 5.06 (5.03+) lens hider: with PiP scope effects on (`g_svp_scope_effects`, `r__svpscope`, `r__scope_glass`, no thermal), the scope and flipped-in magnifier glass it hides stays visible and is drawn as PiP glass instead |
 | Stealth Overhaul v2.31 NVG (optional, off) | `stealth_nvg.script` | v2.31's night vision script with a storage check and a by-id reacquire, so a delayed NVG assignment never lands on a dead, despawned or reused NPC |
 | Magnifier HUD | `bodycam_magnifier_hud.script` | Releases 3DSS's magnifier HUD override once its weapon is put away, without touching other owners |
 | ADS lock | `mod_system_zzzzzzzzzz_gamma_patch_ads_lock.ltx` | Aimed weapons stay on the sight: no strafe tilt, no drift while firing, no turn lag for mid and low inertia weapons, no walk bob. Hip fire and weapons that set these values themselves are unchanged |
@@ -227,7 +236,7 @@ The reticle glow is untested on HDR10.
 `Bodycam-GAMMA-Patch-<version>.zip`. It holds `fomod/info.xml`, `fomod/ModuleConfig.xml`, `core/` with
 `meta.ini`, `README.md`, `PROVENANCE.md` and `gamedata/`, plus `options/<id>/gamedata/`. `--stage DIR` also writes a staged mod folder into a new or empty DIR.
 
-Pushes to `main` build a `release-package` artifact in GitHub Actions without publishing. To release,
+GitHub Actions builds only from a version tag; pushes to `main` build nothing. To release,
 bump the version in `meta.ini`, push, then push the matching tag (`v` and the version, e.g. `v2.1`). The workflow checks the
 archive against the source, then publishes it with `SHA256SUMS.txt`. Existing releases are never
 overwritten.

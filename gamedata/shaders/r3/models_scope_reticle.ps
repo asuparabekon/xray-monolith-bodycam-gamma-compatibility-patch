@@ -41,12 +41,15 @@ Texture2D s_reticle_image_glow;
 #define RT_FLAT_SCREEN 8
 #define RT_DFP 9
 #define RT_DFP_ALT 10
+#define RT_DFP_3 11
 #define RT_MARK_MAGNIFIER 12
 
 #define IT_NONE 0
 #define IT_NV 1
 #define IT_THERMAL 2
 #define IT_THERMAL_COLOR 3
+// OWC (user, Dec 5): rows per palette band in s_owc_thermal_palettes
+#define OWC_PALETTE_BAND_PX 4.0
 
 #define THERMAL_LOW_POWER_THRESHOLD 0.15
 #define THERMAL_CRITICAL_CHARGE 0.0001
@@ -76,6 +79,8 @@ Texture2D s_inside;
 #include "svp_hooks_inside.h"
 Texture2D s_dirt;
 Texture2D s_heat_map;
+// OWC (user, Dec 5): the thermal palettes, one band each, rows as in [s3ds_thermal_palettes] (z_3dss_thermal_palettes)
+Texture2D s_owc_thermal_palettes;
 Texture2D s_powered_off;
 TextureCube s_reflection;
 
@@ -88,6 +93,10 @@ uniform float4 bus_s3ds_thermal;
 uniform float4 bus_s3ds_image;
 uniform float4 bus_s3ds_fade;
 uniform float4 bus_s3ds_lenscolor;
+// Thermal palettes (GOAT's, user Dec 5; in 3DSSG Dec 8): the palette picked (z_3dss_thermal_palettes, z_3d_scopes'
+// s3ds_palette lane): x 1 on, 2 off, 0 unset (3DSS's white / black
+// hot and colour palette by the mark), y its row in s_owc_thermal_palettes
+uniform float4 bus_s3ds_palette;
 uniform float4 bus_s3ds_nvg;
 uniform float4 bus_s3ds_mark;
 uniform float4 s3ds_param_1;
@@ -404,6 +413,38 @@ float3 apply_white_fusion(float2 tc, float3 image)
 	return lerp(image, float3(1.0, 1.0, 1.0), outline_alpha);
 }
 
+// OWC (user, Dec 5: "make white hot and black hot look closer to what they look like in real life"): a thermal
+// display as a real sight shows it, used with the palettes (bus_s3ds_palette set; unset: 3DSS's image as before).
+// The heat values (thermal_utils.h: sky 0.10, cold surfaces 0.24-0.36, the hottest 0.80) spread like a sight's gain:
+// sky near black, cold ground dark to mid grey with its detail, warm bodies white. Then a little sensor grain.
+#define OWC_THERMAL_SKY       0.10
+#define OWC_THERMAL_COLD_MIN  0.24
+#define OWC_THERMAL_COLD_MAX  0.36
+#define OWC_THERMAL_HOT       0.80
+#define OWC_LEVEL_SKY         0.03
+#define OWC_LEVEL_COLD_MIN    0.18
+#define OWC_LEVEL_COLD_MAX    0.46
+#define OWC_LEVEL_HOT         1.00
+#define OWC_THERMAL_GRAIN     0.025   // +- level
+#define OWC_THERMAL_GRID      0.85    // every third row (the screen's pixel grid, grey: no colour fringes)
+#define OWC_THERMAL_DISPLAY   0.92    // the screen's brightness (not the scene's exposure or fog)
+float owc_thermal_level(float heat, float2 pixel)
+{
+	float level;
+	if (heat <= OWC_THERMAL_COLD_MIN)
+		level = lerp(OWC_LEVEL_SKY, OWC_LEVEL_COLD_MIN, saturate((heat - OWC_THERMAL_SKY) / (OWC_THERMAL_COLD_MIN - OWC_THERMAL_SKY)));
+	else if (heat <= OWC_THERMAL_COLD_MAX)
+		level = lerp(OWC_LEVEL_COLD_MIN, OWC_LEVEL_COLD_MAX, (heat - OWC_THERMAL_COLD_MIN) / (OWC_THERMAL_COLD_MAX - OWC_THERMAL_COLD_MIN));
+	else
+		level = lerp(OWC_LEVEL_COLD_MAX, OWC_LEVEL_HOT, saturate((heat - OWC_THERMAL_COLD_MAX) / (OWC_THERMAL_HOT - OWC_THERMAL_COLD_MAX)));
+	float grain = frac(sin(dot(floor(pixel), float2(12.9898, 78.233)) + frac(timers.x * 7.13) * 91.7) * 43758.5453) - 0.5;
+	return saturate(level + grain * 2.0 * OWC_THERMAL_GRAIN);
+}
+float owc_thermal_grid(int2 hpos)
+{
+	return int(fmod(hpos.y, 3)) == 0 ? OWC_THERMAL_GRID : 1.0;
+}
+
 float3 lcd_effect(int2 hpos)
 {
 	float pb = 0.4;
@@ -602,6 +643,12 @@ float4 scope_reticle_color(vf I, out float4 emission, out float4 glow)
 	// (the s3ds_image lane carries the same packed image type and reticle type)
 	float IMAGE_FRAC = frac(S3DS_IMAGE.x);
 	float IMAGE_MARK = IMAGE_FRAC > 0.25 ? floor((IMAGE_FRAC - 0.5) * 8.0 + 0.5) : S3DS_MARK_CURRENT;
+	// Thermal: every image type from 2 (OWC, user Dec 5: a thermal sight's palettes are its own list, z_3dss_thermal_palettes),
+	// on or off by OWC's palette lane once it is set, else by the mark as in 3DSS.
+	bool THERMAL_IMAGE = IMAGE_TYPE >= IT_THERMAL;
+	float OWC_THERMAL_STATE = bus_s3ds_palette.x;
+	bool OWC_PALETTE = THERMAL_IMAGE && OWC_THERMAL_STATE > 0.5;
+	bool THERMAL_ON = THERMAL_IMAGE && (OWC_PALETTE ? OWC_THERMAL_STATE < 1.5 : IMAGE_MARK < 2);
 	int RETICLE_TYPE = S3DS_IMAGE.y;
 	// Flattened (user, Oct 11): sent as the reticle type + 0.5 + its colour / 8192 (z_3d_scopes
 	// packed_reticle_type: 4 bits per channel, r * 256 + g * 16 + b). Not for screen reticles.
@@ -729,6 +776,34 @@ if (MARK_TYPE == RT_DFP_ALT)
     float led = tex_ffp.b;
 
     // When illumination is off (the mark colour is black), hide the blue channel entirely
+    float illum_enabled = saturate(dot(S3DS_MARK_COLOR, 1.0)); // sums RGB, 0 = off, >0 = on
+
+    // Construct layers
+    float4 base_lines = float4(0.0, 0.0, 0.0, vis);
+    float4 led_layer  = float4(RETICLE_COLOR, led * illum_enabled);
+
+    mark_texture = rgba_blend(base_lines, led_layer);
+}
+
+// RT_DFP_3 (user, Dec 6, from 3DSS_Atmos_tonemap_fix): R = FFP etched, G = FFP illuminated, B = SFP illuminated
+if (MARK_TYPE == RT_DFP_3)
+{
+    float4 tex_ffp = float4(0,0,0,0);
+    float4 tex_sfp = float4(0,0,0,0);
+
+    if (reticle_tc.x >= 0 && reticle_tc.x <= 1 && reticle_tc.y >= 0 && reticle_tc.y <= 1)
+        tex_ffp = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_tc, 0, 1));
+
+    if (reticle_lens_tc.x >= 0 && reticle_lens_tc.x <= 1 && reticle_lens_tc.y >= 0 && reticle_lens_tc.y <= 1)
+        tex_sfp = reticle_bitmap_sample(s_base, smp_base, clamp(reticle_lens_tc, 0, 1));
+
+    // Etched lines on the FFP only
+    float vis = tex_ffp.r;
+
+    // Illuminated elements on both planes: FFP green, SFP blue
+    float led = max(tex_ffp.g, tex_sfp.b);
+
+    // When illumination is off (the mark colour is black), hide them entirely
     float illum_enabled = saturate(dot(S3DS_MARK_COLOR, 1.0)); // sums RGB, 0 = off, >0 = on
 
     // Construct layers
@@ -900,7 +975,7 @@ if (MARK_TYPE == RT_DFP_ALT)
 	}
 
 	float3 back;
-	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) && IMAGE_MARK < 2) {
+	if (THERMAL_ON) {
 		float pixelate = SETTING(SETTINGS, ST_THERMAL_PIXELATION) ? int(current_zoom) : 1;
 		if (shader_scope_params.w < -1.5) {
 			// true PiP panel fill: the sensor frame fills the display, the vertical crop keeps
@@ -929,11 +1004,21 @@ if (MARK_TYPE == RT_DFP_ALT)
 			float n = frac(sin(dot(cell, float2(12.9898, 78.233)) + floor(timers.x * 12.0) * 3.7) * 43758.5453);
 			back *= 0.92 + 0.16 * n;
 		}
-		if (IMAGE_MARK == 1) {
-			back = 1 - back;
-		}
-		if (IMAGE_TYPE == IT_THERMAL_COLOR) {
-		    back = s_heat_map.Sample(smp_base, float2(back.x, 0.5));
+		if (OWC_PALETTE) {
+			// The palette's band, sampled at texel centres so neither end blends with the other end or the next band
+			float pal_w, pal_h;
+			s_owc_thermal_palettes.GetDimensions(pal_w, pal_h);
+			float pal_rows = max(floor(pal_h / OWC_PALETTE_BAND_PX), 1.0);
+			float pal_row = clamp(floor(bus_s3ds_palette.y + 0.5), 0.0, pal_rows - 1.0);
+			float pal_u = (0.5 + owc_thermal_level(back.x, scope_tc * screen_res.xy / pixelate) * (pal_w - 1.0)) / pal_w;
+			back = s_owc_thermal_palettes.SampleLevel(smp_base, float2(pal_u, (pal_row + 0.5) / pal_rows), 0).rgb;
+		} else {
+			if (IMAGE_MARK == 1) {
+				back = 1 - back;
+			}
+			if (IMAGE_TYPE == IT_THERMAL_COLOR) {
+			    back = s_heat_map.Sample(smp_base, float2(back.x, 0.5));
+			}
 		}
 	} else {
 		// true PiP clean optics strip blur/chroma on glass and NV, thermal displays keep theirs
@@ -943,8 +1028,8 @@ if (MARK_TYPE == RT_DFP_ALT)
 		back *= LENS_COLOR;
 	}
 
-	if (IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR) {
-		back *= lcd_effect(I.hpos);
+	if (THERMAL_IMAGE) {
+		back *= OWC_PALETTE ? owc_thermal_grid(I.hpos) : lcd_effect(I.hpos);
 	}
 
 	if (IMAGE_TYPE == IT_NV && IMAGE_MARK == 0) {
@@ -990,7 +1075,10 @@ if (MARK_TYPE == RT_DFP_ALT)
 		mark_shadow_blue.w *= BlackandWhite(back);
 		final_scope_1 = rgba_blend(final_scope_1, mark_shadow_blue);
 	}
-	final_scope_1 = rgba_blend(final_scope_1, vignette);
+	// OWC (user, Dec 5: "when i set flat projection, i still get some circle shadow in the corners"): no round lens
+	// vignette on a rectangular screen (flat screen, screen), as their other round shadows
+	if (RETICLE_TYPE != RT_SCREEN && RETICLE_TYPE != RT_FLAT_SCREEN)
+		final_scope_1 = rgba_blend(final_scope_1, vignette);
 	
 	float4 final_scope_2 = float4(0, 0, 0, 0);
 	if (MARK_TYPE != RT_ADDITIVE && MARK_TYPE != RT_MARK_MAGNIFIER && (MARK_TYPE == RT_GIPERON || FFP))
@@ -1019,7 +1107,12 @@ if (MARK_TYPE == RT_DFP_ALT)
 
 	// Tonemapping
 	
-	if (IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR)
+	if (OWC_PALETTE)
+	{
+		// A thermal screen: its own brightness, not the scene's fog, exposure or tonemap
+		back *= OWC_THERMAL_DISPLAY;
+	}
+	else if (THERMAL_IMAGE)
 	{
 		back = tonemap(back, I.v_P);
 	}
@@ -1084,8 +1177,7 @@ if (MARK_TYPE == RT_DFP_ALT)
 
 
 	float battery_charge = thermal_battery_charge();
-	if ((IMAGE_TYPE == IT_THERMAL || IMAGE_TYPE == IT_THERMAL_COLOR)
-		&& IMAGE_MARK < 2
+	if (THERMAL_ON
 		&& battery_charge > -0.5)
 	{
 		if (battery_charge <= THERMAL_CRITICAL_CHARGE)
